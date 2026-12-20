@@ -1,0 +1,414 @@
+@import "tailwindcss";
+
+:root {
+  --bg-cream: #FFF6E5;
+  --ink: #111111;
+  --surface-white: #FFFFFF;
+  --forest: #12372A;
+  --leaf: #7BD389;
+  --bark: #6B4A2F;
+  --tangerine: #FF6B35;
+  --clay: #E8B4A0;
+  --sky: #A8D8EA;
+  --canopy-sage: #7BD389;
+  --canopy-deep: #4A9E5A;
+  --trunk-brown: #6B4A2F;
+  --theme-accent: #FF6B35;
+  --theme-text: #111111;
+  --theme-border: #111111;
+}
+
+/* Pop (default): cream + leaf + tangerine */
+[data-theme="grove-classic"] {
+  --bg-cream: #FFF6E5;
+  --canopy-sage: #7BD389;
+  --canopy-deep: #4A9E5A;
+  --theme-accent: #FF6B35;
+  --theme-text: #111111;
+  --theme-border: #111111;
+}
+
+/* Calm: off-white and clay/leaf for weddings & memorials */
+[data-theme="sunset-pop"] {
+  --bg-cream: #FAF8F3;
+  --canopy-sage: #7BD389;
+  --canopy-deep: #4A9E5A;
+  --theme-accent: #E8B4A0;
+  --theme-text: #111111;
+  --theme-border: #111111;
+}
+
+/* Festive: forest green and tangerine/leaf on dark */
+[data-theme="berry-electric"] {
+  --bg-cream: #12372A;
+  --canopy-sage: #7BD389;
+  --canopy-deep: #0B241B;
+  --theme-accent: #FF6B35;
+  --theme-text: #FFF6E5;
+  --theme-border: #7BD389;
+}
+
+@theme inline {
+  --color-cream: var(--bg-cream);
+  --color-ink: var(--ink);
+  --color-forest: var(--forest);
+  --color-leaf: var(--leaf);
+  --color-bark: var(--bark);
+  --color-tangerine: var(--tangerine);
+  --color-clay: var(--clay);
+  --color-sky: var(--sky);
+  --font-display: var(--font-display);
+  --font-sans: var(--font-body);
+  --font-hand: var(--font-hand);
+}
+
+html,
+body {
+  background-color: var(--bg-cream);
+  color: var(--ink);
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 1.55;
+  overflow-x: clip;
+  scrollbar-width: thin;
+  scrollbar-color: #12372A #FFF6E5;
+}
+
+@media (min-width: 768px) {
+  html,
+  body {
+    font-size: 18px;
+  }
+}
+
+/* Custom Grove Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #FFF6E5;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #12372A;
+  border-radius: 9999px;
+  border: 2px solid #FFF6E5;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #FF6B35;
+}
+
+/* Hide scrollbars inside rounded sheets & horizontal strips while keeping scrollability */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-display), Georgia, serif;
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+
+.font-hand {
+  font-family: var(--font-hand), cursive;
+}
+
+.font-body {
+  font-family: var(--font-body), system-ui, sans-serif;
+}
+
+button,
+.nb-btn {
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-weight: 700;
+}
+
+/* Grove Core Primitives: 20px radius, 2.5px ink outline, zero blur shadows */
+.grove-panel {
+  border: 2.5px solid var(--ink);
+  border-radius: 20px;
+}
+
+.nb-card {
+  border: 2.5px solid var(--ink);
+  border-radius: 20px;
+  background-color: var(--surface-white);
+}
+
+.nb-card-sm {
+  border: 2.5px solid var(--ink);
+  border-radius: 20px;
+  background-color: var(--surface-white);
+}
+
+.nb-btn {
+  min-height: 52px;
+  border: 2.5px solid var(--ink);
+  border-radius: 20px;
+  transition: transform 120ms ease, background-color 120ms ease;
+  cursor: pointer;
+}
+
+.nb-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.nb-btn:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.nb-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.nb-input {
+  border: 2.5px solid var(--ink);
+  border-radius: 20px;
+  background-color: var(--surface-white);
+  transition: transform 120ms ease;
+}
+
+.nb-input:focus {
+  outline: none;
+  transform: translateY(-1px);
+}
+
+/* Long section rendering optimization */
+.grove-section {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 640px;
+}
+
+/* Once-only reveal animations (transform + opacity only) */
+.reveal-item {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 400ms ease-out;
+}
+
+.reveal-item.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.reveal-left {
+  opacity: 0;
+  transform: translateX(-48px) rotate(-6deg);
+  transition: transform 480ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 380ms ease-out;
+}
+
+.reveal-left.is-visible {
+  opacity: 1;
+  transform: translateX(0) rotate(0deg);
+}
+
+.reveal-right {
+  opacity: 0;
+  transform: translateX(48px) rotate(6deg);
+  transition: transform 480ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 380ms ease-out;
+}
+
+.reveal-right.is-visible {
+  opacity: 1;
+  transform: translateX(0) rotate(0deg);
+}
+
+/* Subtle Pattern Tile Utilities (refined compact scale) */
+.pattern-leaves {
+  background-image: url("/Leaves-pattern.jpeg");
+  background-repeat: repeat;
+  background-size: 120px 120px;
+}
+
+.pattern-ornaments {
+  background-image: url("/Ornaments-pattern.jpeg");
+  background-repeat: repeat;
+  background-size: 120px 120px;
+}
+
+.pattern-envelopes {
+  background-image: url("/Envelopesandnote-pattern.jpeg");
+  background-repeat: repeat;
+  background-size: 120px 120px;
+}
+
+.pattern-confetti {
+  background-image: url("/Confetti-pattern.jpeg");
+  background-repeat: repeat;
+  background-size: 140px 140px;
+}
+
+/* Gentle Ornament Sway (GPU transform only) */
+@keyframes ornament-sway {
+  0%, 100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+.ornament-sway {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: ornament-sway 3.6s ease-in-out infinite;
+}
+
+/* Subtle Tree Shake when a new gift lands */
+@keyframes tree-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px) rotate(-0.5deg); }
+  40% { transform: translateX(4px) rotate(0.5deg); }
+  60% { transform: translateX(-2px) rotate(-0.3deg); }
+  80% { transform: translateX(2px) rotate(0.3deg); }
+}
+
+.tree-shake {
+  animation: tree-shake 0.5s ease-in-out;
+}
+
+/* Wish Line Drift (GPU translateX only) */
+@keyframes wish-line-drift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.wish-drift-track {
+  display: flex;
+  width: max-content;
+  animation: wish-line-drift 60s linear infinite;
+}
+
+@media (max-width: 767px) {
+  .wish-drift-track {
+    animation-duration: 100s;
+  }
+}
+
+.wish-drift-track.is-paused {
+  animation-play-state: paused;
+}
+
+/* Hanging Tag Idle Swing (GPU transform only) */
+@keyframes tag-idle-swing {
+  0%, 100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+.tag-swing {
+  transform-origin: top center;
+  animation: tag-idle-swing var(--swing-dur, 3s) ease-in-out var(--swing-delay, 0s) infinite;
+}
+
+.tag-swing.is-paused {
+  animation-play-state: paused;
+}
+
+/* One-time mobile swipe nudge */
+@keyframes mobile-swipe-nudge {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  45% {
+    transform: translate3d(-24px, 0, 0);
+  }
+}
+
+.swipe-nudge-once {
+  animation: mobile-swipe-nudge 750ms ease-in-out 1;
+}
+
+/* Hero Hanging Card Slow Sway (3-4s) */
+@keyframes hero-card-sway {
+  0%, 100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+
+.hero-card-sway {
+  transform-origin: top center;
+  animation: hero-card-sway var(--sway-dur, 3.6s) ease-in-out var(--sway-delay, 0s) infinite;
+}
+
+/* Hero Drifting Leaves */
+@keyframes hero-leaf-fall {
+  0% {
+    transform: translate3d(0, -30px, 0) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(36px, 380px, 0) rotate(140deg);
+    opacity: 0;
+  }
+}
+
+.hero-leaf {
+  animation: hero-leaf-fall var(--leaf-dur, 9s) linear var(--leaf-delay, 0s) infinite;
+}
+
+.anim-paused {
+  animation-play-state: paused !important;
+}
+
+/* Disable non-essential motion on mobile (<768px) and reduced-motion */
+@media (max-width: 767px) {
+  .ornament-sway {
+    animation: none;
+  }
+  .reveal-left,
+  .reveal-right {
+    transform: translateY(16px);
+  }
+  .reveal-left.is-visible,
+  .reveal-right.is-visible {
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ornament-sway,
+  .tree-shake,
+  .wish-drift-track,
+  .tag-swing,
+  .swipe-nudge-once,
+  .hero-card-sway,
+  .hero-leaf {
+    animation: none;
+  }
+  .reveal-item,
+  .reveal-left,
+  .reveal-right,
+  .nb-btn,
+  .nb-input {
+    transition: opacity 200ms ease;
+    opacity: 1;
+    transform: none;
+  }
+}

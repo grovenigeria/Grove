@@ -1,0 +1,22 @@
+# Grove Art Map (`/public/`)
+
+All 11 generated artwork files in `public/` have been inspected and wired directly into their matching UI slots using their exact original filenames.
+
+## Illustrations
+| Filename | What it shows | Where it appears |
+| --- | --- | --- |
+| `/Hero-hand-gift.png` | Two hands passing a ribboned gift across a leafy branch | Home Hero, Three Doors (Givers), Hanging Tags (Groups), `/for-groups` |
+| `/Tree-growth-1.png` | Young sapling with 2 ornaments (fruit & heart) | Hanging Tags (Thank someone), Tree Portraits (Thank-you), `/how-it-works` Step 1, `/features` |
+| `/Tree-growth-2.png` | Mid-bloom tree with 6 ornaments (lantern, leaf, hearts, fruits) | Hanging Tags (Creators / Graduations), Tree Portraits (Creator), `/how-it-works` Step 2–3, `/for-creators` |
+| `/Tree-growth-3.png` | Full-bloom lush tree with 10+ ornaments | Hanging Tags (Weddings / Christmas & Eid), Tree Portraits (Wedding / Festive), Final CTA, `/how-it-works` Step 4 |
+| `/Wishes-chat.png` | Three overlapping wish speech bubbles with hearts & leaves | Phone Demo side art, Three Doors (Receivers / Creators), `/features`, `/contact` |
+| `/Security-shield.png` | Cream & sage shield with tangerine rim, leaf, and keyhole | `/security` Hero, `/help` Safety tile, `/features` |
+| `/Empty-branch-404.png` | Bare branch with one falling orange leaf | `404` Not Found page |
+
+## Seamless Pattern Tiles
+| Filename | What it shows | Where it appears |
+| --- | --- | --- |
+| `/Leaves-pattern.jpeg` | Seamless botanical leaves on cream | Home Hero & `/how-it-works` subtle background pattern |
+| `/Ornaments-pattern.jpeg` | Seamless ornaments on tangerine | Home Statement / CTA subtle pattern accent |
+| `/Envelopesandnote-pattern.jpeg` | Seamless envelopes & notes on warm yellow | Home Wish Line & `/for-occasions` subtle pattern |
+| `/Confetti-pattern.jpeg` | Seamless confetti & streamers on deep forest green | Home Final CTA & `/security` deep-green background pattern |

@@ -1,0 +1,426 @@
+"use client";
+
+import { useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import type { GiftTier, PublicGift, TreeMode } from "@/lib/types";
+import { formatNaira } from "@/lib/security";
+import { OrnamentSvg } from "./OrnamentSvg";
+import { GiftBoxSvg } from "./GiftBoxSvg";
+import { TurnstileWidget } from "./TurnstileWidget";
+
+interface DropGiftModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  treeSlug: string;
+  treeId: string;
+  mode?: TreeMode;
+  boxPriceKobo?: number;
+  maxBoxesPerGift?: number;
+  tiers: GiftTier[];
+  onDemoGiftConfirmed?: (gift: PublicGift) => void;
+}
+
+const QUICK_BOX_COUNTS = [1, 5, 10, 25, 50];
+
+export function DropGiftModal({
+  isOpen,
+  onClose,
+  treeSlug,
+  treeId,
+  mode = "boxes",
+  boxPriceKobo = 100000,
+  maxBoxesPerGift = 50,
+  tiers,
+  onDemoGiftConfirmed,
+}: DropGiftModalProps) {
+  const [selectedTierId, setSelectedTierId] = useState<string>(tiers[0]?.id ?? "");
+  const [quantity, setQuantity] = useState<number>(1);
+  const [giverName, setGiverName] = useState("");
+  const [email, setEmail] = useState("");
+  const [isAnonymous, setIsAnonymous] = useState(false);
+  const [message, setMessage] = useState("");
+  const [coverFee, setCoverFee] = useState(true);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [successGift, setSuccessGift] = useState<PublicGift | null>(null);
+
+  const selectedTier = tiers.find((t) => t.id === selectedTierId) ?? tiers[0];
+  const baseKobo =
+    mode === "boxes" ? boxPriceKobo * quantity : selectedTier?.amount_kobo ?? 0;
+  const feeKobo = Math.round(baseKobo * 0.04);
+  const totalChargeKobo = coverFee ? baseKobo + feeKobo : baseKobo;
+
+  function handleClose() {
+    setSuccessGift(null);
+    setError(null);
+    onClose();
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (mode === "tiers" && !selectedTier) return;
+    setError(null);
+
+    if (!isAnonymous && !giverName.trim()) {
+      setError("Please enter your name or choose to send anonymously.");
+      return;
+    }
+
+    if (treeSlug === "demo" && onDemoGiftConfirmed) {
+      const demoGift: PublicGift = {
+        id: `demo-${Date.now()}`,
+        tree_id: treeId,
+        tier_id: mode === "tiers" ? selectedTier?.id ?? null : null,
+        giver_name: isAnonymous ? "Anonymous" : giverName.trim(),
+        is_anonymous: isAnonymous,
+        message: message.trim() || null,
+        ornament_type:
+          mode === "boxes"
+            ? quantity >= 25
+              ? "heart"
+              : quantity >= 10
+                ? "fruit"
+                : quantity >= 2
+                  ? "lantern"
+                  : "leaf"
+            : selectedTier?.ornament_type ?? "leaf",
+        quantity: mode === "boxes" ? quantity : 1,
+        slot_index: Math.floor(Math.random() * 14) + 6,
+        is_hidden: false,
+        created_at: new Date().toISOString(),
+        amount_kobo: baseKobo,
+      };
+      onDemoGiftConfirmed(demoGift);
+      setGiverName("");
+      setMessage("");
+      setSuccessGift(demoGift);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch("/api/gifts/init", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          treeId,
+          tierId: mode === "tiers" ? selectedTier?.id : undefined,
+          quantity: mode === "boxes" ? quantity : 1,
+          giverName: isAnonymous ? "Anonymous" : giverName.trim(),
+          isAnonymous,
+          message: message.trim() || undefined,
+          giverEmail: email.trim() || undefined,
+          coverFee,
+          turnstileToken: turnstileToken || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not start checkout. Please try again.");
+        setLoading(false);
+        return;
+      }
+
+      if (data.authorizationUrl) {
+        window.location.href = data.authorizationUrl;
+      } else {
+        setError("Missing checkout URL.");
+        setLoading(false);
+      }
+    } catch {
+      setError("Network error. Please try again.");
+      setLoading(false);
+    }
+  }
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#111]/60 p-0 sm:items-center sm:p-4"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={handleClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="drop-gift-title"
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[20px] border-[2px] border-[#111] bg-white p-6 text-[#111] shadow-[4px_4px_0_#111] sm:rounded-[20px] sm:p-7"
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 40, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="drop-gift-title" className="font-display text-2xl">
+                  {successGift ? "Gift landed on the tree" : "Drop a gift"}
+                </h2>
+                {!successGift && (
+                  <p className="mt-1 text-sm text-[#111]/70">
+                    No login needed. Your gift hangs on the tree with your wish.
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Close gift modal"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] border-[2px] border-[#111] bg-white text-[#111] hover:bg-[#FFF6E5]"
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M3 3 L13 13 M13 3 L3 13"
+                    stroke="#111"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            </div>
+
+            {successGift ? (
+              <div className="mt-6 space-y-5 text-center">
+                <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-[20px] border-[2px] border-[#111] bg-[#FFF6E5]">
+                  {mode === "boxes" ? (
+                    <GiftBoxSvg quantity={successGift.quantity || 1} size={64} />
+                  ) : (
+                    <OrnamentSvg type={successGift.ornament_type} size={60} />
+                  )}
+                </div>
+                <div>
+                  <p className="text-lg font-bold">
+                    Thank you, {successGift.is_anonymous ? "Anonymous" : successGift.giver_name}.
+                  </p>
+                  <p className="mt-1 text-sm text-[#111]/75">
+                    Your wish is now hanging on the tree.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="nb-btn min-h-[52px] w-full bg-[#FF6B35] px-5 py-3 text-base font-bold text-[#111]"
+                >
+                  See it on the tree
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+                {mode === "boxes" ? (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between">
+                      <label className="text-sm font-bold">How many gift boxes?</label>
+                      <span className="text-xs font-semibold text-[#111]/70 tabular-nums">
+                        {formatNaira(boxPriceKobo)} / box
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-4 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-3">
+                      <GiftBoxSvg quantity={quantity} size={56} />
+                      <div className="flex flex-1 items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                          aria-label="Decrease boxes"
+                          className="flex h-11 w-11 items-center justify-center rounded-[12px] border-[2px] border-[#111] bg-white text-xl font-bold"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min={1}
+                          max={maxBoxesPerGift}
+                          value={quantity}
+                          onChange={(e) => {
+                            const val = Math.max(
+                              1,
+                              Math.min(maxBoxesPerGift, Number(e.target.value) || 1)
+                            );
+                            setQuantity(val);
+                          }}
+                          className="w-16 bg-transparent text-center font-display text-2xl tabular-nums focus:outline-none"
+                          aria-label="Number of gift boxes"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQuantity((q) => Math.min(maxBoxesPerGift, q + 1))
+                          }
+                          aria-label="Increase boxes"
+                          className="flex h-11 w-11 items-center justify-center rounded-[12px] border-[2px] border-[#111] bg-white text-xl font-bold"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {QUICK_BOX_COUNTS.filter((n) => n <= maxBoxesPerGift).map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setQuantity(n)}
+                          className={`rounded-[12px] border-[2px] border-[#111] px-3 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                            quantity === n
+                              ? "bg-[#FF6B35] text-[#111]"
+                              : "bg-white text-[#111] hover:bg-[#FFF6E5]"
+                          }`}
+                        >
+                          ×{n} ({formatNaira(n * boxPriceKobo)})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="mb-2 block text-sm font-bold">
+                      Choose an ornament
+                    </label>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {tiers.map((tier) => {
+                        const active = tier.id === selectedTier?.id;
+                        return (
+                          <button
+                            key={tier.id}
+                            type="button"
+                            onClick={() => setSelectedTierId(tier.id)}
+                            className={`flex items-center gap-3 rounded-[16px] border-[2px] p-3 text-left transition-colors ${
+                              active
+                                ? "border-[#FF6B35] bg-[#FF6B35]/10"
+                                : "border-[#111]/20 bg-white hover:border-[#111]"
+                            }`}
+                          >
+                            <OrnamentSvg type={tier.ornament_type} size={34} />
+                            <div>
+                              <div className="text-sm font-bold">{tier.label}</div>
+                              <div className="text-xs font-semibold text-[#111]/75 tabular-nums">
+                                {formatNaira(tier.amount_kobo)}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label htmlFor="gift-name" className="text-sm font-bold">
+                      Your name
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#111]/80">
+                      <input
+                        type="checkbox"
+                        checked={isAnonymous}
+                        onChange={(e) => setIsAnonymous(e.target.checked)}
+                        className="h-4 w-4 accent-[#FF6B35]"
+                      />
+                      Send anonymously
+                    </label>
+                  </div>
+                  <input
+                    id="gift-name"
+                    type="text"
+                    maxLength={40}
+                    disabled={isAnonymous}
+                    value={isAnonymous ? "Anonymous" : giverName}
+                    onChange={(e) => setGiverName(e.target.value)}
+                    placeholder="e.g. Tunde"
+                    className="w-full rounded-[14px] border-[2px] border-[#111]/25 bg-white px-3.5 py-2.5 text-base focus:border-[#111] focus:outline-none disabled:bg-[#FFF6E5]"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label htmlFor="gift-wish" className="text-sm font-bold">
+                      Your wish (optional)
+                    </label>
+                    <span className="text-xs text-[#111]/55">{message.length}/180</span>
+                  </div>
+                  <textarea
+                    id="gift-wish"
+                    rows={3}
+                    maxLength={180}
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Write a short note to hang on the tree..."
+                    className="w-full rounded-[14px] border-[2px] border-[#111]/25 bg-white px-3.5 py-2.5 text-base focus:border-[#111] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="gift-email" className="mb-1.5 block text-sm font-bold">
+                    Receipt email (optional)
+                  </label>
+                  <input
+                    id="gift-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full rounded-[14px] border-[2px] border-[#111]/25 bg-white px-3.5 py-2.5 text-base focus:border-[#111] focus:outline-none"
+                  />
+                </div>
+
+                {/* Clear amount and fee breakdown */}
+                <div className="space-y-2 rounded-[16px] border-[2px] border-[#111]/15 bg-[#FFF6E5] p-4">
+                  <div className="flex items-center justify-between text-sm">
+                    <span>
+                      {mode === "boxes"
+                        ? `${quantity} × ${formatNaira(boxPriceKobo)}`
+                        : "Gift amount"}
+                    </span>
+                    <span className="font-semibold tabular-nums">{formatNaira(baseKobo)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm text-[#111]/75">
+                    <span>Platform & Paystack fee (4%)</span>
+                    <span className="tabular-nums">{formatNaira(feeKobo)}</span>
+                  </div>
+                  <label className="flex cursor-pointer items-center justify-between border-t border-[#111]/10 pt-2 text-xs font-medium">
+                    <span>Cover fee so receiver gets 100%</span>
+                    <input
+                      type="checkbox"
+                      checked={coverFee}
+                      onChange={(e) => setCoverFee(e.target.checked)}
+                      className="h-4 w-4 accent-[#FF6B35]"
+                    />
+                  </label>
+                  <div className="flex items-center justify-between border-t border-[#111]/15 pt-2 text-base font-bold">
+                    <span>Total to pay</span>
+                    <span className="tabular-nums">{formatNaira(totalChargeKobo)}</span>
+                  </div>
+                </div>
+
+                <TurnstileWidget onVerify={setTurnstileToken} size="invisible" />
+
+                {error && (
+                  <div className="rounded-[14px] border-[2px] border-[#FF6B35] bg-[#FF6B35]/10 p-3 text-sm font-semibold text-[#111]">
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="nb-btn flex min-h-[54px] w-full items-center justify-center bg-[#FF6B35] px-5 py-3 text-base font-bold text-[#111]"
+                >
+                  {loading ? "Starting checkout..." : `Pay ${formatNaira(totalChargeKobo)}`}
+                </button>
+
+                <p className="text-center text-xs text-[#111]/65">
+                  Paid securely via Paystack
+                </p>
+              </form>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

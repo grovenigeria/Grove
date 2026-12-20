@@ -1,0 +1,448 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isAdminEmail } from "@/lib/env";
+import { sendPayoutPaidEmail, sendPayoutRejectedEmail } from "@/lib/email";
+import { verifySameOrigin } from "@/lib/csrf";
+import { logAuditEvent } from "@/lib/logger";
+
+type AdminContext = {
+  userId: string;
+  email: string;
+  role: "admin" | "support";
+  ip: string;
+};
+
+async function requireAdminContext(req: NextRequest): Promise<AdminContext | null> {
+  const supabase = await createClient();
+  if (!supabase) return null;
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user || !user.email) return null;
+
+  const admin = createAdminClient();
+  if (!admin) return null;
+
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const isAllowlisted = isAdminEmail(user.email);
+  const role =
+    profile?.role === "admin" || profile?.role === "support"
+      ? profile.role
+      : isAllowlisted
+        ? "admin"
+        : null;
+
+  if (!role) return null;
+
+  // Check MFA when AAL2 is configured on the user's account
+  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aalData?.nextLevel === "aal2" && aalData.currentLevel !== "aal2") {
+    return null;
+  }
+
+  const ip =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip") ||
+    "unknown";
+
+  return {
+    userId: user.id,
+    email: user.email,
+    role,
+    ip,
+  };
+}
+
+const adminActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("mark_payout_paid"),
+    payoutId: z.string().uuid(),
+    transferRef: z.string().min(3).max(80),
+  }),
+  z.object({
+    action: z.literal("mark_payout_rejected"),
+    payoutId: z.string().uuid(),
+    reason: z.string().min(3).max(200),
+  }),
+  z.object({
+    action: z.literal("toggle_tree_active"),
+    treeId: z.string().uuid(),
+    isActive: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("toggle_tree_frozen"),
+    treeId: z.string().uuid(),
+    isFrozen: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("toggle_user_banned"),
+    targetUserId: z.string().uuid(),
+    isBanned: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("toggle_gift_hidden"),
+    giftId: z.string().uuid(),
+    isHidden: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("resolve_report"),
+    reportId: z.string().uuid(),
+    status: z.enum(["resolved", "dismissed"]),
+  }),
+  z.object({
+    action: z.literal("reveal_payout_bank"),
+    payoutId: z.string().uuid(),
+  }),
+]);
+
+export async function GET(req: NextRequest) {
+  const ctx = await requireAdminContext(req);
+  if (!ctx) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+  }
+
+  const days = Math.min(90, Math.max(1, Number(req.nextUrl.searchParams.get("days") || 30)));
+  const sinceIso = new Date(Date.now() - days * 24 * 3600 * 1000).toISOString();
+  const twoMinsAgoIso = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+  const sixtyMinsAgoIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
+  await logAuditEvent({
+    actorId: ctx.userId,
+    actorEmail: ctx.email,
+    actorRole: ctx.role,
+    action: "admin_dashboard_read",
+    targetType: "admin",
+    ip: ctx.ip,
+    metadata: { days },
+  });
+
+  const [
+    payoutsRes,
+    treesRes,
+    giftsRes,
+    usersRes,
+    reportsRes,
+    securityRes,
+    reconciliationRes,
+    webhooksRes,
+    auditRes,
+    presenceActiveRes,
+    presenceBucketsRes,
+    eventsRes,
+  ] = await Promise.all([
+    admin.from("payouts").select("*").order("created_at", { ascending: false }).limit(100),
+    admin
+      .from("trees")
+      .select("*, users(email, display_name, bank_name, account_number, account_name, is_banned)")
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(100),
+    admin
+      .from("gifts")
+      .select("id, tree_id, giver_name, amount_kobo, quantity, fee_kobo, cover_fee, ornament_type, status, is_hidden, is_anonymous, created_at, trees(title, slug, purpose)")
+      .gte("created_at", sinceIso)
+      .order("created_at", { ascending: false })
+      .limit(200),
+    admin
+      .from("users")
+      .select("id, email, display_name, is_banned, created_at, bank_name")
+      .order("created_at", { ascending: false })
+      .limit(100),
+    admin.from("reports").select("*, trees(title, slug)").order("created_at", { ascending: false }).limit(50),
+    admin.from("security_events").select("*").order("created_at", { ascending: false }).limit(80),
+    admin.from("reconciliation_issues").select("*").order("created_at", { ascending: false }).limit(50),
+    admin.from("webhook_logs").select("*").order("created_at", { ascending: false }).limit(80),
+    admin.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(100),
+    admin
+      .from("presence_events")
+      .select("session_id, path, surface, created_at")
+      .gte("created_at", twoMinsAgoIso),
+    admin
+      .from("presence_minute_buckets")
+      .select("*")
+      .gte("bucket_minute", sixtyMinsAgoIso)
+      .order("bucket_minute", { ascending: true }),
+    admin
+      .from("events")
+      .select("event_name, path, device_type, created_at")
+      .gte("created_at", sinceIso)
+      .limit(500),
+  ]);
+
+  // Mask bank account numbers by default until explicitly clicked
+  const payouts = (payoutsRes.data ?? []).map((p) => {
+    const acct = String(p.account_number || "");
+    return {
+      ...p,
+      account_number_masked: acct.length >= 4 ? `******${acct.slice(-4)}` : "****",
+      account_number: undefined,
+    };
+  });
+
+  return NextResponse.json({
+    role: ctx.role,
+    adminEmail: ctx.email,
+    payouts,
+    trees: treesRes.data ?? [],
+    gifts: giftsRes.data ?? [],
+    users: usersRes.data ?? [],
+    reports: reportsRes.data ?? [],
+    securityEvents: securityRes.data ?? [],
+    reconciliationIssues: reconciliationRes.data ?? [],
+    webhookLogs: webhooksRes.data ?? [],
+    auditLogs: auditRes.data ?? [],
+    presenceActive: presenceActiveRes.data ?? [],
+    presenceBuckets: presenceBucketsRes.data ?? [],
+    events: eventsRes.data ?? [],
+  });
+}
+
+export async function PATCH(req: NextRequest) {
+  if (!verifySameOrigin(req)) {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+
+  const ctx = await requireAdminContext(req);
+  if (!ctx) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+  }
+
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  const parsed = adminActionSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid action" },
+      { status: 400 }
+    );
+  }
+
+  const body = parsed.data;
+
+  // Support role is read-only plus freeze/hide/resolve_report
+  const supportAllowed = new Set([
+    "toggle_tree_frozen",
+    "toggle_gift_hidden",
+    "resolve_report",
+  ]);
+  if (ctx.role === "support" && !supportAllowed.has(body.action)) {
+    return NextResponse.json(
+      { error: "Support role cannot perform financial or ban actions." },
+      { status: 403 }
+    );
+  }
+
+  if (body.action === "reveal_payout_bank") {
+    const { data: payout } = await admin
+      .from("payouts")
+      .select("id, bank_name, account_number, account_name")
+      .eq("id", body.payoutId)
+      .maybeSingle();
+
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: "payout_bank_revealed",
+      targetType: "payout",
+      targetId: body.payoutId,
+      ip: ctx.ip,
+    });
+
+    return NextResponse.json({ payout });
+  }
+
+  if (body.action === "mark_payout_paid") {
+    const { data: payout } = await admin
+      .from("payouts")
+      .update({
+        status: "paid",
+        transfer_ref: body.transferRef.trim(),
+        paid_at: new Date().toISOString(),
+      })
+      .eq("id", body.payoutId)
+      .select("*, trees(title), users(email)")
+      .maybeSingle();
+
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: "payout_marked_paid",
+      targetType: "payout",
+      targetId: body.payoutId,
+      ip: ctx.ip,
+      metadata: { transferRef: body.transferRef.trim() },
+    });
+
+    const ownerEmail = Array.isArray(payout?.users)
+      ? payout.users[0]?.email
+      : (payout?.users as unknown as { email?: string } | null)?.email;
+    const treeTitle = Array.isArray(payout?.trees)
+      ? payout.trees[0]?.title
+      : (payout?.trees as unknown as { title?: string } | null)?.title;
+    if (ownerEmail) {
+      await sendPayoutPaidEmail({
+        ownerEmail,
+        treeTitle: treeTitle ?? "Your Grove",
+        amountKobo: payout.amount_kobo,
+        transferRef: body.transferRef.trim(),
+      });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "mark_payout_rejected") {
+    const { data: payout } = await admin
+      .from("payouts")
+      .update({
+        status: "rejected",
+        rejection_reason: body.reason.trim(),
+      })
+      .eq("id", body.payoutId)
+      .select("id, tree_id, owner_id, amount_kobo, trees(title), users(email)")
+      .maybeSingle();
+
+    if (payout) {
+      // Credit back to ledger so owner balance is restored
+      await admin.from("ledger_entries").insert({
+        tree_id: payout.tree_id,
+        owner_id: payout.owner_id,
+        payout_id: payout.id,
+        entry_type: "refund",
+        amount_kobo: -Number(payout.amount_kobo),
+        currency: "NGN",
+        note: `Payout rejected: ${body.reason.trim()}`,
+      });
+    }
+
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: "payout_marked_rejected",
+      targetType: "payout",
+      targetId: body.payoutId,
+      ip: ctx.ip,
+      metadata: { reason: body.reason.trim() },
+    });
+
+    const ownerEmail = Array.isArray(payout?.users)
+      ? payout.users[0]?.email
+      : (payout?.users as unknown as { email?: string } | null)?.email;
+    const treeTitle = Array.isArray(payout?.trees)
+      ? payout.trees[0]?.title
+      : (payout?.trees as unknown as { title?: string } | null)?.title;
+    if (ownerEmail) {
+      await sendPayoutRejectedEmail({
+        ownerEmail,
+        treeTitle: treeTitle ?? "Your Grove",
+        reason: body.reason.trim(),
+      });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "toggle_tree_active") {
+    await admin.from("trees").update({ is_active: body.isActive }).eq("id", body.treeId);
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: body.isActive ? "tree_activated" : "tree_deactivated",
+      targetType: "tree",
+      targetId: body.treeId,
+      ip: ctx.ip,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "toggle_tree_frozen") {
+    await admin.from("trees").update({ is_frozen: body.isFrozen }).eq("id", body.treeId);
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: body.isFrozen ? "tree_frozen" : "tree_unfrozen",
+      targetType: "tree",
+      targetId: body.treeId,
+      ip: ctx.ip,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "toggle_user_banned") {
+    await admin.from("users").update({ is_banned: body.isBanned }).eq("id", body.targetUserId);
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: body.isBanned ? "user_banned" : "user_unbanned",
+      targetType: "user",
+      targetId: body.targetUserId,
+      ip: ctx.ip,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "toggle_gift_hidden") {
+    await admin.from("gifts").update({ is_hidden: body.isHidden }).eq("id", body.giftId);
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: body.isHidden ? "gift_hidden" : "gift_unhidden",
+      targetType: "gift",
+      targetId: body.giftId,
+      ip: ctx.ip,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "resolve_report") {
+    await admin
+      .from("reports")
+      .update({
+        status: body.status,
+        resolved_by: ctx.userId,
+        resolved_at: new Date().toISOString(),
+      })
+      .eq("id", body.reportId);
+
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: `report_${body.status}`,
+      targetType: "report",
+      targetId: body.reportId,
+      ip: ctx.ip,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  return NextResponse.json({ error: "Unhandled action" }, { status: 400 });
+}

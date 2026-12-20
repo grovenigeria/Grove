@@ -1,0 +1,355 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import confetti from "canvas-confetti";
+import type { PublicGift, PublicTreePayload } from "@/lib/types";
+import { formatNaira } from "@/lib/security";
+import { createClient } from "@/lib/supabase/client";
+import { useToast } from "./ToastProvider";
+import { GiftTree } from "./GiftTree";
+import { WishModal } from "./WishModal";
+import { DropGiftModal } from "./DropGiftModal";
+import { OwnerPanel } from "./OwnerPanel";
+import { ReportTreeModal } from "./ReportTreeModal";
+
+interface PublicTreeViewProps {
+  initialPayload: PublicTreePayload;
+  justPaid?: boolean;
+  paymentRef?: string;
+  paymentFailed?: boolean;
+}
+
+export function PublicTreeView({
+  initialPayload,
+  justPaid = false,
+  paymentRef,
+  paymentFailed = false,
+}: PublicTreeViewProps) {
+  const { showToast } = useToast();
+  const [payload, setPayload] = useState<PublicTreePayload>(initialPayload);
+  const [selectedGift, setSelectedGift] = useState<PublicGift | null>(null);
+  const [isDropOpen, setIsDropOpen] = useState(false);
+  const [isReportOpen, setIsReportOpen] = useState(false);
+  const [ownerMode, setOwnerMode] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
+  const [newlyAddedIds, setNewlyAddedIds] = useState<Set<string>>(new Set());
+  const [shaking, setShaking] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
+  const treeRef = useRef<HTMLDivElement>(null);
+
+  const fireConfetti = useCallback(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    confetti({
+      particleCount: 45,
+      spread: 60,
+      origin: { y: 0.6 },
+      shapes: ["circle"],
+      colors: ["#FF6B35", "#7BD389", "#E8B4A0", "#12372A"],
+    });
+  }, []);
+
+  const refreshTree = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/trees/${payload.tree.slug}`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const fresh: PublicTreePayload = await res.json();
+        setPayload(fresh);
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+  }, [payload.tree.slug]);
+
+  useEffect(() => {
+    if (paymentFailed) {
+      showToast("Payment was cancelled or failed. No gift was charged.", "error");
+    }
+  }, [paymentFailed, showToast]);
+
+  useEffect(() => {
+    if (!justPaid) return;
+
+    async function verifyAndCelebrate() {
+      if (paymentRef) {
+        try {
+          await fetch(`/api/gifts/verify?ref=${encodeURIComponent(paymentRef)}`, {
+            cache: "no-store",
+          });
+        } catch {
+          // Best-effort fallback
+        }
+      }
+      fireConfetti();
+      await refreshTree();
+      showToast("Your ornament landed on the tree!", "success");
+    }
+
+    verifyAndCelebrate();
+  }, [justPaid, paymentRef, fireConfetti, refreshTree, showToast]);
+
+  // Subscribe to Supabase Realtime on gifts for this tree
+  useEffect(() => {
+    const supabase = createClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel(`tree-gifts-${payload.tree.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "gifts",
+          filter: `tree_id=eq.${payload.tree.id}`,
+        },
+        (change) => {
+          const row = change.new as { id?: string; status?: string } | null;
+          if (row?.status === "confirmed" && row.id) {
+            setNewlyAddedIds((prev) => new Set(prev).add(row.id!));
+            setShaking(true);
+            setTimeout(() => setShaking(false), 600);
+            fireConfetti();
+            refreshTree();
+          } else if (change.eventType === "UPDATE") {
+            refreshTree();
+          }
+        }
+      )
+      .subscribe((status) => {
+        setRealtimeConnected(status === "SUBSCRIBED");
+      });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [payload.tree.id, fireConfetti, refreshTree]);
+
+  // Fallback polling every 10s if Realtime socket is disconnected (skip for static demo)
+  useEffect(() => {
+    if (realtimeConnected || payload.tree.slug === "demo") return;
+    const interval = setInterval(() => {
+      refreshTree();
+    }, 10_000);
+    return () => clearInterval(interval);
+  }, [realtimeConnected, payload.tree.slug, refreshTree]);
+
+  function handleDemoGiftConfirmed(simGift: PublicGift) {
+    setNewlyAddedIds((prev) => new Set(prev).add(simGift.id));
+    setPayload((prev) => ({
+      ...prev,
+      gifts: [...prev.gifts, { ...simGift, slot_index: prev.gifts.length }],
+      giftCount: prev.giftCount + 1,
+      totalBoxes: prev.totalBoxes + (simGift.quantity || 1),
+      totalRaisedKobo:
+        prev.totalRaisedKobo !== null
+          ? prev.totalRaisedKobo + (simGift.amount_kobo ?? 100000)
+          : null,
+    }));
+    setShaking(true);
+    setTimeout(() => setShaking(false), 600);
+    fireConfetti();
+  }
+
+  async function handleShare() {
+    const shareUrl = window.location.href.split("?")[0];
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: payload.tree.title,
+          text: `Drop a gift on ${payload.tree.title}!`,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // Fallback to copy
+      }
+    }
+    await navigator.clipboard.writeText(shareUrl);
+    setCopiedShare(true);
+    showToast("Link copied to clipboard!", "success");
+    setTimeout(() => setCopiedShare(false), 2000);
+  }
+
+  const {
+    tree,
+    ownerDisplayName,
+    tiers,
+    gifts,
+    totalRaisedKobo,
+    totalBoxes,
+    isOwner,
+  } = payload;
+  const goalPct =
+    tree.goal_amount_kobo && totalRaisedKobo !== null
+      ? Math.min(100, Math.round((totalRaisedKobo / tree.goal_amount_kobo) * 100))
+      : null;
+  const createdDateStr = new Date(tree.created_at).toLocaleDateString("en-NG", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+
+  return (
+    <main
+      data-theme={tree.theme}
+      className="min-h-screen px-4 py-8 sm:py-12"
+      style={{ backgroundColor: "var(--bg-cream)", color: "var(--theme-text)" }}
+    >
+      <div className="mx-auto max-w-4xl space-y-6">
+        {tree.slug === "demo" && (
+          <div className="fixed bottom-6 right-6 z-40">
+            <button
+              type="button"
+              onClick={() => setIsDropOpen(true)}
+              className="nb-btn flex items-center gap-2 rounded-[20px] bg-[#FF6B35] px-5 py-3 text-sm font-bold text-[#111]"
+            >
+              <span>Drop a gift</span>
+            </button>
+          </div>
+        )}
+
+        {/* Top Tree Header */}
+        <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="font-display text-3xl leading-tight tracking-tight sm:text-5xl">
+              {tree.title}
+            </h1>
+            <p className="mt-1 text-sm font-bold opacity-80">
+              {tree.mode === "boxes"
+                ? `${totalBoxes} gift ${totalBoxes === 1 ? "box" : "boxes"} from ${gifts.length} ${gifts.length === 1 ? "giver" : "givers"}`
+                : `${gifts.length} ${gifts.length === 1 ? "gift" : "gifts"} on the tree`}
+            </p>
+            <p className="mt-1 text-xs font-medium opacity-70">
+              Planted by <span className="font-bold">{ownerDisplayName}</span> · {createdDateStr}
+            </p>
+          </div>
+
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => setOwnerMode((v) => !v)}
+              className="nb-btn inline-flex min-h-[52px] items-center justify-center rounded-[20px] bg-white px-5 text-sm font-bold text-[#111]"
+            >
+              {ownerMode ? "Hide Owner View" : "Owner View"}
+            </button>
+          )}
+        </section>
+
+        {tree.is_frozen && (
+          <div className="rounded-[20px] border-[2.5px] border-[#111] bg-[#FF6B35]/20 p-4 text-sm font-bold text-[#111]">
+            This tree is currently paused while under review. New gifts are temporarily disabled.
+          </div>
+        )}
+
+        {/* Optional Goal Progress Bar */}
+        {tree.goal_amount_kobo && goalPct !== null && totalRaisedKobo !== null && (
+          <section
+            aria-label="Gift goal progress"
+            className="nb-card rounded-[20px] bg-white p-4 text-[#111]"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2 text-xs font-bold sm:text-sm">
+              <span>Goal progress ({goalPct}%)</span>
+              <span className="font-body tabular-nums">
+                {formatNaira(totalRaisedKobo)} / {formatNaira(tree.goal_amount_kobo)}
+              </span>
+            </div>
+            <div className="h-4 w-full overflow-hidden rounded-[20px] border-[2px] border-[#111] bg-[#FFF6E5]">
+              <div
+                className="h-full border-r-[2px] border-[#111] transition-all duration-500"
+                style={{
+                  width: `${Math.max(4, goalPct)}%`,
+                  backgroundColor: "var(--theme-accent)",
+                }}
+              />
+            </div>
+          </section>
+        )}
+
+        {/* Owner View Panel (when toggled) */}
+        {isOwner && ownerMode && (
+          <OwnerPanel
+            slug={tree.slug}
+            treeContainerRef={treeRef}
+            onVisibilityChanged={refreshTree}
+          />
+        )}
+
+        {/* The Hero Tree drawn directly on the page */}
+        <div className="mx-auto max-w-[560px]">
+          <div className="h-[380px] w-full sm:h-[480px]">
+            <GiftTree
+              ref={treeRef}
+              title={tree.title}
+              theme={tree.theme}
+              mode={tree.mode}
+              totalBoxes={totalBoxes}
+              gifts={gifts}
+              onSelectGift={(g) => setSelectedGift(g)}
+              newlyAddedIds={newlyAddedIds}
+              shaking={shaking}
+            />
+          </div>
+          <p className="mt-2 text-center text-xs font-medium opacity-80">
+            Tap a gift on the tree to read the wish
+          </p>
+        </div>
+
+        {/* Two equal buttons under the tree, no icons */}
+        <div className="mx-auto grid max-w-[560px] grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={handleShare}
+            className="nb-btn flex min-h-[52px] items-center justify-center whitespace-nowrap rounded-[20px] bg-white px-4 text-base font-bold text-[#111]"
+          >
+            {copiedShare ? "Link Copied!" : "Share"}
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(tree.is_frozen)}
+            onClick={() => setIsDropOpen(true)}
+            className="nb-btn flex min-h-[52px] items-center justify-center whitespace-nowrap rounded-[20px] px-4 text-base font-bold text-[#111] disabled:opacity-50"
+            style={{ backgroundColor: "var(--theme-accent)" }}
+          >
+            Drop a Gift
+          </button>
+        </div>
+
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={() => setIsReportOpen(true)}
+            className="text-xs font-semibold underline opacity-60 hover:opacity-100"
+          >
+            Report this tree
+          </button>
+        </div>
+      </div>
+
+      <WishModal gift={selectedGift} onClose={() => setSelectedGift(null)} />
+      <DropGiftModal
+        isOpen={isDropOpen}
+        onClose={() => setIsDropOpen(false)}
+        treeSlug={tree.slug}
+        treeId={tree.id}
+        mode={tree.mode}
+        boxPriceKobo={tree.box_price_kobo}
+        maxBoxesPerGift={tree.max_boxes_per_gift}
+        tiers={tiers}
+        onDemoGiftConfirmed={handleDemoGiftConfirmed}
+      />
+      <ReportTreeModal
+        treeId={tree.id}
+        treeTitle={tree.title}
+        isOpen={isReportOpen}
+        onClose={() => setIsReportOpen(false)}
+      />
+    </main>
+  );
+}

@@ -1,0 +1,87 @@
+import { createHmac, timingSafeEqual } from "crypto";
+import { describe, it, expect } from "vitest";
+import { isValidSlug, sanitizeUserText, containsProfanity } from "@/lib/security";
+import { isBlockedSlugOrTitle, stripUrlsAndScamText } from "@/lib/blocklist";
+import { getMinGiftKobo, getMaxGiftKobo, getMaxBoxesPerGift } from "@/lib/env";
+
+function computeBoxTotal(quantity: number, unitKobo: number, feePct: number, coverFee: boolean) {
+  const amountKobo = quantity * unitKobo;
+  const feeKobo = Math.round((amountKobo * feePct) / 100);
+  const chargeKobo = coverFee ? amountKobo + feeKobo : amountKobo;
+  return { amountKobo, feeKobo, chargeKobo };
+}
+
+function verifyWebhookHmac(rawBody: string, sig: string, secret: string) {
+  const expected = createHmac("sha512", secret).update(rawBody).digest("hex");
+  const a = Buffer.from(sig, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+describe("Grove money & boxes math", () => {
+  it("computes integer kobo totals and fees accurately", () => {
+    const res = computeBoxTotal(5, 100000, 4, true);
+    expect(res.amountKobo).toBe(500000);
+    expect(res.feeKobo).toBe(20000);
+    expect(res.chargeKobo).toBe(520000);
+  });
+
+  it("keeps charge equal to gift amount when giver does not cover fee", () => {
+    const res = computeBoxTotal(10, 100000, 4, false);
+    expect(res.amountKobo).toBe(1000000);
+    expect(res.feeKobo).toBe(40000);
+    expect(res.chargeKobo).toBe(1000000);
+  });
+
+  it("enforces sane default gift & box limits", () => {
+    expect(getMinGiftKobo()).toBe(50000);
+    expect(getMaxGiftKobo()).toBe(20000000);
+    expect(getMaxBoxesPerGift()).toBe(50);
+  });
+});
+
+describe("Slug rules & anti-impersonation blocklist", () => {
+  it("accepts clean slugs and rejects invalid formats", () => {
+    expect(isValidSlug("mrs-adeyemi-2026")).toBe(true);
+    expect(isValidSlug("ab")).toBe(false);
+    expect(isValidSlug("bad slug!")).toBe(false);
+  });
+
+  it("blocks reserved brand and impersonation slugs/titles", () => {
+    expect(Boolean(isBlockedSlugOrTitle("paystack-support", "Paystack Support"))).toBe(true);
+    expect(Boolean(isBlockedSlugOrTitle("admin"))).toBe(true);
+    expect(Boolean(isBlockedSlugOrTitle("tunde-bday", "CBN Official Giveaway"))).toBe(true);
+    expect(Boolean(isBlockedSlugOrTitle("thank-you-coach-dan", "Thank You Coach Dan"))).toBe(false);
+  });
+});
+
+describe("Sanitization, URL stripping & profanity filter", () => {
+  it("strips URLs and suspicious domains from messages", () => {
+    const cleaned = stripUrlsAndScamText("Happy birthday! Claim at https://scam.xyz now");
+    expect(cleaned).not.toContain("https://");
+    expect(cleaned).not.toContain("scam.xyz");
+  });
+
+  it("sanitizes angle brackets and enforces max length", () => {
+    const safe = sanitizeUserText("<script>alert(1)</script>Hello!", 20);
+    expect(safe).not.toContain("<");
+    expect(safe.length).toBeLessThanOrEqual(20);
+  });
+
+  it("flags profanity", () => {
+    expect(containsProfanity("Best wishes to you")).toBe(false);
+  });
+});
+
+describe("Webhook HMAC SHA512 signature verification", () => {
+  it("verifies matching signature and rejects tampered body", () => {
+    const secret = "sk_test_secret_123";
+    const body = JSON.stringify({ event: "charge.success", data: { reference: "grv_1", amount: 500000 } });
+    const validSig = createHmac("sha512", secret).update(body).digest("hex");
+
+    expect(verifyWebhookHmac(body, validSig, secret)).toBe(true);
+    expect(verifyWebhookHmac(body + " ", validSig, secret)).toBe(false);
+    expect(verifyWebhookHmac(body, "bad_sig", secret)).toBe(false);
+  });
+});

@@ -1,0 +1,329 @@
+import { randomBytes } from "crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { sanitizeUserText, containsProfanity } from "@/lib/security";
+import { stripUrlsAndScamText } from "@/lib/blocklist";
+import { verifySameOrigin } from "@/lib/csrf";
+import { verifyTurnstileToken } from "@/lib/turnstile";
+import { hashIp, logSecurityEvent } from "@/lib/logger";
+import {
+  rateLimitSliding,
+  checkCardTestingStatus,
+} from "@/lib/rate-limit";
+import {
+  getMaxBoxesPerGift,
+  getMaxGiftKobo,
+  getMinGiftKobo,
+  getPlatformFeePercent,
+  isMockPaymentsEnabled,
+} from "@/lib/env";
+
+const initGiftSchema = z
+  .object({
+    treeId: z.string().uuid(),
+    tierId: z.string().uuid().optional(),
+    quantity: z.number().int().min(1).max(100).optional(),
+    giverName: z.string().max(40).optional(),
+    isAnonymous: z.boolean().default(false),
+    message: z.string().max(180).optional(),
+    giverEmail: z.string().email().optional().or(z.literal("")),
+    coverFee: z.boolean().default(false),
+    turnstileToken: z.string().max(2048).optional(),
+  })
+  .strict();
+
+export async function POST(req: NextRequest) {
+  if (!verifySameOrigin(req)) {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+
+  const ip =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip") ||
+    "unknown";
+  const ua = req.headers.get("user-agent") ?? "";
+  const fingerprint = hashIp(`${ip}:${ua.slice(0, 80)}`);
+
+  // Card-testing protection
+  const cardStatus = await checkCardTestingStatus(fingerprint);
+  if (cardStatus.blocked) {
+    await logSecurityEvent({
+      eventType: "card_testing_blocked",
+      severity: "high",
+      ip,
+      path: "/api/gifts/init",
+      detail: "Blocked for 1h after repeated failed attempts",
+    });
+    return NextResponse.json(
+      { error: "Too many failed attempts. Please try again later." },
+      { status: 429, headers: { "Retry-After": "3600" } }
+    );
+  }
+  if (cardStatus.slowDownMs > 0) {
+    await new Promise((r) => setTimeout(r, cardStatus.slowDownMs));
+  }
+
+  // Sliding-window IP rate limit (5 pending gifts per hour default)
+  const ipRl = await rateLimitSliding(`gifts:init:ip:${hashIp(ip)}`, 5, 3600);
+  if (!ipRl.allowed) {
+    await logSecurityEvent({
+      eventType: "rate_limit_hit",
+      severity: "medium",
+      ip,
+      path: "/api/gifts/init",
+      detail: "gifts/init IP limit exceeded",
+    });
+    return NextResponse.json(
+      { error: `Too many gift attempts. Try again in ${ipRl.retryAfterSec}s.` },
+      { status: 429, headers: { "Retry-After": String(ipRl.retryAfterSec) } }
+    );
+  }
+
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const parsed = initGiftSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid input" },
+      { status: 400 }
+    );
+  }
+
+  const {
+    treeId,
+    tierId,
+    quantity: requestedQty,
+    giverName,
+    isAnonymous,
+    message,
+    giverEmail,
+    coverFee,
+    turnstileToken,
+  } = parsed.data;
+
+  // Turnstile verification (required in prod when configured or when card-testing flagged)
+  const turnstileOk = await verifyTurnstileToken(turnstileToken, ip);
+  if (!turnstileOk) {
+    await logSecurityEvent({
+      eventType: "turnstile_failed",
+      severity: "medium",
+      ip,
+      path: "/api/gifts/init",
+      detail: "Turnstile failed on gift init",
+    });
+    return NextResponse.json(
+      { error: "Security check failed. Please refresh and try again." },
+      { status: 403 }
+    );
+  }
+
+  // Per-tree pending gift limit (20 per minute)
+  const treeRl = await rateLimitSliding(`gifts:init:tree:${treeId}`, 20, 60);
+  if (!treeRl.allowed) {
+    return NextResponse.json(
+      { error: "This tree is receiving lots of gifts right now. Please wait a moment." },
+      { status: 429, headers: { "Retry-After": String(treeRl.retryAfterSec) } }
+    );
+  }
+
+  const cleanName = isAnonymous
+    ? "Anonymous"
+    : sanitizeUserText(stripUrlsAndScamText(giverName || ""), 40);
+  if (!isAnonymous && cleanName.length < 1) {
+    return NextResponse.json(
+      { error: "Please enter your name or choose Send anonymously." },
+      { status: 400 }
+    );
+  }
+
+  const cleanMessage = message ? sanitizeUserText(stripUrlsAndScamText(message), 180) : null;
+  if (containsProfanity(cleanName) || (cleanMessage && containsProfanity(cleanMessage))) {
+    return NextResponse.json(
+      { error: "Please keep your name and wish friendly." },
+      { status: 400 }
+    );
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    return NextResponse.json(
+      { error: "Database is not configured. Add Supabase env vars to accept gifts." },
+      { status: 503 }
+    );
+  }
+
+  // Fetch tree (never trust client prices)
+  const { data: tree } = await admin
+    .from("trees")
+    .select("id, slug, title, is_active, is_frozen, deleted_at, mode, box_price_kobo, max_boxes_per_gift")
+    .eq("id", treeId)
+    .maybeSingle();
+
+  if (!tree || !tree.is_active || tree.deleted_at) {
+    return NextResponse.json({ error: "This tree is no longer accepting gifts." }, { status: 404 });
+  }
+  if (tree.is_frozen) {
+    return NextResponse.json(
+      { error: "This tree is temporarily paused and cannot accept gifts right now." },
+      { status: 403 }
+    );
+  }
+
+  // Compute server-side unit amount, quantity, and total
+  const treeMode = tree.mode === "tiers" ? "tiers" : "boxes";
+  let quantity = 1;
+  let unitAmountKobo = 0;
+  let resolvedTierId: string | null = tierId ?? null;
+  let ornamentType = "leaf";
+
+  if (treeMode === "boxes") {
+    const maxBoxes = Math.min(tree.max_boxes_per_gift || getMaxBoxesPerGift(), getMaxBoxesPerGift());
+    quantity = requestedQty ?? 1;
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > maxBoxes) {
+      return NextResponse.json(
+        { error: `Choose between 1 and ${maxBoxes} gift boxes.` },
+        { status: 400 }
+      );
+    }
+    unitAmountKobo = Number(tree.box_price_kobo || 100000);
+    ornamentType = quantity >= 25 ? "heart" : quantity >= 10 ? "fruit" : quantity >= 2 ? "lantern" : "leaf";
+  } else {
+    if (!tierId) {
+      return NextResponse.json({ error: "Please choose an ornament tier." }, { status: 400 });
+    }
+    const { data: tier } = await admin
+      .from("gift_tiers")
+      .select("id, tree_id, amount_kobo, ornament_type")
+      .eq("id", tierId)
+      .eq("tree_id", treeId)
+      .maybeSingle();
+
+    if (!tier) {
+      return NextResponse.json({ error: "Selected gift tier not found." }, { status: 404 });
+    }
+    quantity = 1;
+    unitAmountKobo = Number(tier.amount_kobo);
+    resolvedTierId = tier.id;
+    ornamentType = tier.ornament_type;
+  }
+
+  const amountKobo = unitAmountKobo * quantity;
+  const minKobo = getMinGiftKobo();
+  const maxKobo = getMaxGiftKobo();
+
+  if (amountKobo < minKobo || amountKobo > maxKobo) {
+    return NextResponse.json(
+      {
+        error: `Gift amount must be between ₦${(minKobo / 100).toLocaleString()} and ₦${(maxKobo / 100).toLocaleString()}.`,
+      },
+      { status: 400 }
+    );
+  }
+
+  const feePercent = getPlatformFeePercent();
+  const feeKobo = Math.round((amountKobo * feePercent) / 100);
+  const chargeKobo = coverFee ? amountKobo + feeKobo : amountKobo;
+
+  const paymentRef = `grv_${Date.now()}_${randomBytes(6).toString("hex")}`;
+  const customerEmail = giverEmail?.trim() || "gifts@grove.ng";
+
+  const { data: gift, error: insertError } = await admin
+    .from("gifts")
+    .insert({
+      tree_id: tree.id,
+      tier_id: resolvedTierId,
+      giver_name: cleanName,
+      is_anonymous: isAnonymous,
+      message: cleanMessage,
+      amount_kobo: amountKobo,
+      unit_amount_kobo: unitAmountKobo,
+      quantity,
+      currency: "NGN",
+      fee_kobo: feeKobo,
+      charge_kobo: chargeKobo,
+      cover_fee: coverFee,
+      ornament_type: ornamentType,
+      payment_ref: paymentRef,
+      status: "pending",
+      ip_hash: fingerprint,
+    })
+    .select("id")
+    .single();
+
+  if (insertError || !gift) {
+    return NextResponse.json({ error: "Could not start gift checkout." }, { status: 500 });
+  }
+
+  const appUrl =
+    process.env.NEXT_PUBLIC_APP_URL ||
+    req.nextUrl.origin ||
+    "http://localhost:3000";
+
+  if (isMockPaymentsEnabled()) {
+    const mockUrl = new URL("/mock-checkout", appUrl);
+    mockUrl.searchParams.set("ref", paymentRef);
+    mockUrl.searchParams.set("slug", tree.slug);
+    mockUrl.searchParams.set("amount", String(chargeKobo));
+    mockUrl.searchParams.set("treeTitle", tree.title);
+    mockUrl.searchParams.set("giverName", cleanName);
+    return NextResponse.json({
+      authorizationUrl: mockUrl.toString(),
+      reference: paymentRef,
+      mock: true,
+    });
+  }
+
+  const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
+  if (!paystackSecret) {
+    return NextResponse.json(
+      { error: "Paystack is not configured. Enable MOCK_PAYMENTS=true for local testing." },
+      { status: 503 }
+    );
+  }
+
+  const callbackUrl = `${appUrl}/${tree.slug}?paid=1&ref=${encodeURIComponent(paymentRef)}`;
+
+  const psRes = await fetch("https://api.paystack.co/transaction/initialize", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${paystackSecret}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      email: customerEmail,
+      amount: chargeKobo,
+      currency: "NGN",
+      reference: paymentRef,
+      callback_url: callbackUrl,
+      metadata: {
+        gift_id: gift.id,
+        tree_id: tree.id,
+        tree_slug: tree.slug,
+        quantity,
+        unit_amount_kobo: unitAmountKobo,
+        cover_fee: coverFee,
+      },
+    }),
+  });
+
+  const psJson = await psRes.json();
+  if (!psRes.ok || !psJson.status || !psJson.data?.authorization_url) {
+    await admin.from("gifts").update({ status: "failed" }).eq("id", gift.id);
+    return NextResponse.json(
+      { error: psJson.message || "Paystack could not initialize checkout." },
+      { status: 502 }
+    );
+  }
+
+  return NextResponse.json({
+    authorizationUrl: psJson.data.authorization_url,
+    reference: paymentRef,
+    mock: false,
+  });
+}

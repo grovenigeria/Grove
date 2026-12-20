@@ -1,0 +1,60 @@
+# Grove — Send a gift they can see.
+
+Grove is a link-based digital gifting web app built with **Next.js (App Router, TypeScript)**, **Tailwind CSS**, **Framer Motion**, **Supabase (Postgres + Auth + Realtime)**, and **Paystack**.
+
+## Setup Steps
+
+### 1. Install Dependencies
+
+```bash
+npm install
+```
+
+### 2. Create a Supabase Project & Run Migrations
+
+1. Create a new project in [Supabase](https://supabase.com).
+2. Open the **SQL Editor** and run the migrations in order:
+   - `supabase/migrations/0001_init.sql`
+   - `supabase/migrations/0002_complete.sql`
+   - `supabase/seed.sql` (adds the `/demo` tree and sample gifts)
+3. In **Authentication → URL Configuration**, add:
+   - Site URL: `http://localhost:3000` (or your Vercel domain)
+   - Redirect URLs: `http://localhost:3000/auth/callback` and `https://your-domain.com/auth/callback`
+
+### 3. Configure Environment Variables
+
+Copy `.env.example` to `.env.local`:
+
+```bash
+cp .env.example .env.local
+```
+
+Fill in:
+- `NEXT_PUBLIC_APP_URL`: `http://localhost:3000` locally, or `https://your-domain.com` in production
+- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
+- `PAYSTACK_SECRET_KEY`, `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY` (can stay blank while `MOCK_PAYMENTS=true`)
+- `PLATFORM_FEE_PERCENT`: `4`
+- `MOCK_PAYMENTS`: `true` for local testing without Paystack keys, `false` for live/test Paystack
+- `ADMIN_EMAILS`: comma-separated admin emails allowed to open `/admin`
+
+### 4. Run Locally
+
+```bash
+npm run dev
+```
+
+Or run the production build locally:
+
+```bash
+npm run build && npm run start
+```
+
+### 5. Deploy to Vercel & Configure Paystack Webhook
+
+1. Push the repository to GitHub and import it into **Vercel**.
+2. Add all environment variables from `.env.example` in Vercel Project Settings.
+3. Set `MOCK_PAYMENTS=false` when you are ready for Paystack.
+4. In **Paystack Dashboard → Settings → API Keys & Webhooks**, set your Webhook URL to:
+   ```
+   https://your-domain.com/api/webhooks/paystack
+   ```
