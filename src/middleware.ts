@@ -5,12 +5,11 @@ import { validateRuntimeEnv } from "@/lib/env";
 const PROTECTED_PREFIXES = ["/dashboard", "/new", "/admin"];
 const AUTH_MATCH_PREFIXES = ["/dashboard", "/new", "/admin", "/signin", "/login", "/signup"];
 
-function buildCsp(nonce: string): string {
+function buildCsp(): string {
   const isDev = process.env.NODE_ENV !== "production";
   const scriptSrc = [
     "'self'",
-    `'nonce-${nonce}'`,
-    "'strict-dynamic'",
+    "'unsafe-inline'",
     "https://js.paystack.co",
     "https://challenges.cloudflare.com",
     "https://us.i.posthog.com",
@@ -51,10 +50,8 @@ function buildCsp(nonce: string): string {
 export async function middleware(request: NextRequest) {
   validateRuntimeEnv();
 
-  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const csp = buildCsp(nonce);
+  const csp = buildCsp();
   const requestHeaders = new Headers(request.headers);
-  requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
 
   const { pathname, search } = request.nextUrl;
