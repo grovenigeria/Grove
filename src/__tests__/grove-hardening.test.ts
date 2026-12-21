@@ -3,6 +3,12 @@ import { describe, it, expect } from "vitest";
 import { isValidSlug, sanitizeUserText, containsProfanity } from "@/lib/security";
 import { isBlockedSlugOrTitle, stripUrlsAndScamText } from "@/lib/blocklist";
 import { getMinGiftKobo, getMaxGiftKobo, getMaxBoxesPerGift } from "@/lib/env";
+import {
+  getGrowthStage,
+  getNextGrowthStage,
+  getTreeScale,
+  getGroveSaplingCount,
+} from "@/lib/growth";
 
 function computeBoxTotal(quantity: number, unitKobo: number, feePct: number, coverFee: boolean) {
   const amountKobo = quantity * unitKobo;
@@ -83,5 +89,22 @@ describe("Webhook HMAC SHA512 signature verification", () => {
     expect(verifyWebhookHmac(body, validSig, secret)).toBe(true);
     expect(verifyWebhookHmac(body + " ", validSig, secret)).toBe(false);
     expect(verifyWebhookHmac(body, "bad_sig", secret)).toBe(false);
+  });
+});
+
+describe("Tree growth stages & Grove saplings", () => {
+  it("maps box counts to the 8 growth stages and next thresholds", () => {
+    expect(getGrowthStage(0).name).toBe("Sprout");
+    expect(getGrowthStage(40).name).toBe("Mid-bloom");
+    expect(getNextGrowthStage(40)?.minBoxes).toBe(60);
+    expect(getGrowthStage(250).name).toBe("Ancient tree");
+    expect(getNextGrowthStage(250)).toBeNull();
+  });
+
+  it("scales logarithmically and plants 1 sapling per 100 boxes past 250 (max 12)", () => {
+    expect(getTreeScale(350)).toBeGreaterThan(getTreeScale(250));
+    expect(getGroveSaplingCount(250)).toBe(0);
+    expect(getGroveSaplingCount(350)).toBe(1);
+    expect(getGroveSaplingCount(2000)).toBe(12);
   });
 });

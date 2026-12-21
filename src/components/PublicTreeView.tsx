@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import confetti from "canvas-confetti";
 import type { PublicGift, PublicTreePayload } from "@/lib/types";
-import { formatNaira } from "@/lib/security";
+import { getGrowthStage, getNextGrowthStage } from "@/lib/growth";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "./ToastProvider";
 import { GiftTree } from "./GiftTree";
@@ -141,6 +141,10 @@ export function PublicTreeView({
   }, [realtimeConnected, payload.tree.slug, refreshTree]);
 
   function handleDemoGiftConfirmed(simGift: PublicGift) {
+    const prevStage = getGrowthStage(payload.totalBoxes);
+    const nextBoxes = payload.totalBoxes + (simGift.quantity || 1);
+    const nextStage = getGrowthStage(nextBoxes);
+
     setNewlyAddedIds((prev) => new Set(prev).add(simGift.id));
     setPayload((prev) => ({
       ...prev,
@@ -155,6 +159,9 @@ export function PublicTreeView({
     setShaking(true);
     setTimeout(() => setShaking(false), 600);
     fireConfetti();
+    if (nextStage.index > prevStage.index) {
+      showToast("Your tree just grew", "success");
+    }
   }
 
   async function handleShare() {
@@ -182,14 +189,11 @@ export function PublicTreeView({
     ownerDisplayName,
     tiers,
     gifts,
-    totalRaisedKobo,
     totalBoxes,
     isOwner,
   } = payload;
-  const goalPct =
-    tree.goal_amount_kobo && totalRaisedKobo !== null
-      ? Math.min(100, Math.round((totalRaisedKobo / tree.goal_amount_kobo) * 100))
-      : null;
+  const growthStage = getGrowthStage(totalBoxes);
+  const nextStage = getNextGrowthStage(totalBoxes);
   const createdDateStr = new Date(tree.created_at).toLocaleDateString("en-NG", {
     month: "short",
     day: "numeric",
@@ -222,9 +226,7 @@ export function PublicTreeView({
               {tree.title}
             </h1>
             <p className="mt-1 text-sm font-bold opacity-80">
-              {tree.mode === "boxes"
-                ? `${totalBoxes} gift ${totalBoxes === 1 ? "box" : "boxes"} from ${gifts.length} ${gifts.length === 1 ? "giver" : "givers"}`
-                : `${gifts.length} ${gifts.length === 1 ? "gift" : "gifts"} on the tree`}
+              This tree has {totalBoxes} {totalBoxes === 1 ? "box" : "boxes"}
             </p>
             <p className="mt-1 text-xs font-medium opacity-70">
               Planted by <span className="font-bold">{ownerDisplayName}</span> · {createdDateStr}
@@ -246,30 +248,6 @@ export function PublicTreeView({
           <div className="rounded-[20px] border-[2.5px] border-[#111] bg-[#FF6B35]/20 p-4 text-sm font-bold text-[#111]">
             This tree is currently paused while under review. New gifts are temporarily disabled.
           </div>
-        )}
-
-        {/* Optional Goal Progress Bar */}
-        {tree.goal_amount_kobo && goalPct !== null && totalRaisedKobo !== null && (
-          <section
-            aria-label="Gift goal progress"
-            className="nb-card rounded-[20px] bg-white p-4 text-[#111]"
-          >
-            <div className="mb-2 flex items-center justify-between gap-2 text-xs font-bold sm:text-sm">
-              <span>Goal progress ({goalPct}%)</span>
-              <span className="font-body tabular-nums">
-                {formatNaira(totalRaisedKobo)} / {formatNaira(tree.goal_amount_kobo)}
-              </span>
-            </div>
-            <div className="h-4 w-full overflow-hidden rounded-[20px] border-[2px] border-[#111] bg-[#FFF6E5]">
-              <div
-                className="h-full border-r-[2px] border-[#111] transition-all duration-500"
-                style={{
-                  width: `${Math.max(4, goalPct)}%`,
-                  backgroundColor: "var(--theme-accent)",
-                }}
-              />
-            </div>
-          </section>
         )}
 
         {/* Owner View Panel (when toggled) */}
@@ -296,9 +274,19 @@ export function PublicTreeView({
               shaking={shaking}
             />
           </div>
-          <p className="mt-2 text-center text-xs font-medium opacity-80">
-            Tap a gift on the tree to read the wish
-          </p>
+          <div className="mt-3 text-center">
+            <div className="text-sm font-bold">
+              {growthStage.name} · {totalBoxes} {totalBoxes === 1 ? "box" : "boxes"}
+            </div>
+            <div className="mt-0.5 text-xs font-medium opacity-75">
+              {nextStage
+                ? `Next stage at ${nextStage.minBoxes} boxes`
+                : "Still growing"}
+            </div>
+            <p className="mt-1 text-xs font-medium opacity-70">
+              Tap a gift on the tree to read the wish
+            </p>
+          </div>
         </div>
 
         {/* Two equal buttons under the tree, no icons */}

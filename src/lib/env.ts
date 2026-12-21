@@ -55,6 +55,10 @@ export function isMockPaymentsEnabled(): boolean {
   return process.env.MOCK_PAYMENTS === "true";
 }
 
+export function isTiersModeEnabled(): boolean {
+  return process.env.TIERS_MODE_ENABLED === "true";
+}
+
 export function getPlatformFeePercent(): number {
   const raw = Number(process.env.PLATFORM_FEE_PERCENT ?? "4");
   if (!Number.isFinite(raw) || raw < 0 || raw > 25) return 4;

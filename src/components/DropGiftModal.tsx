@@ -33,6 +33,8 @@ export function DropGiftModal({
   tiers,
   onDemoGiftConfirmed,
 }: DropGiftModalProps) {
+  const tiersEnabled = process.env.NEXT_PUBLIC_TIERS_MODE_ENABLED === "true";
+  const effectiveMode: TreeMode = tiersEnabled && mode === "tiers" ? "tiers" : "boxes";
   const [selectedTierId, setSelectedTierId] = useState<string>(tiers[0]?.id ?? "");
   const [quantity, setQuantity] = useState<number>(1);
   const [giverName, setGiverName] = useState("");
@@ -47,7 +49,7 @@ export function DropGiftModal({
 
   const selectedTier = tiers.find((t) => t.id === selectedTierId) ?? tiers[0];
   const baseKobo =
-    mode === "boxes" ? boxPriceKobo * quantity : selectedTier?.amount_kobo ?? 0;
+    effectiveMode === "boxes" ? boxPriceKobo * quantity : selectedTier?.amount_kobo ?? 0;
   const feeKobo = Math.round(baseKobo * 0.04);
   const totalChargeKobo = coverFee ? baseKobo + feeKobo : baseKobo;
 
@@ -211,7 +213,7 @@ export function DropGiftModal({
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-                {mode === "boxes" ? (
+                {effectiveMode === "boxes" ? (
                   <div>
                     <div className="mb-2 flex items-center justify-between">
                       <label className="text-sm font-bold">How many gift boxes?</label>

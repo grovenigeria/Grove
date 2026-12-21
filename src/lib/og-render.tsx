@@ -174,7 +174,8 @@ export function renderDefaultOgImage() {
 export function renderTreeOgImage(params: {
   title: string;
   purposeLabel: string;
-  goalPct: number | null;
+  totalBoxes: number;
+  stageName: string;
 }) {
   const fontData = getCaprasimoFont();
   const treeSrc = getTreeDataUri();
@@ -231,33 +232,10 @@ export function renderTreeOgImage(params: {
             </div>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-            {params.goalPct !== null && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                <div style={{ fontSize: "20px", fontWeight: 700, color: "#FFE27A" }}>
-                  Goal progress: {params.goalPct}%
-                </div>
-                <div
-                  style={{
-                    width: "100%",
-                    height: "22px",
-                    borderRadius: "999px",
-                    border: "2.5px solid #111111",
-                    backgroundColor: "#FFF6E5",
-                    display: "flex",
-                    overflow: "hidden",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${Math.max(4, Math.min(100, params.goalPct))}%`,
-                      height: "100%",
-                      backgroundColor: "#FF6B35",
-                    }}
-                  />
-                </div>
-              </div>
-            )}
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <div style={{ fontSize: "28px", fontWeight: 700, color: "#FFE27A" }}>
+              {params.stageName} · {params.totalBoxes} {params.totalBoxes === 1 ? "box" : "boxes"}
+            </div>
             <div style={{ fontSize: "26px", fontWeight: 700, color: "#7BD389" }}>
               Drop a gift on this tree
             </div>

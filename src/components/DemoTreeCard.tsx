@@ -91,10 +91,6 @@ export function DemoTreeCard({ initialPayload }: DemoTreeCardProps) {
   }
 
   const { tree, tiers, gifts, totalRaisedKobo } = payload;
-  const goalPct =
-    tree.goal_amount_kobo && totalRaisedKobo !== null
-      ? Math.min(100, Math.round((totalRaisedKobo / tree.goal_amount_kobo) * 100))
-      : 0;
 
   return (
     <div className="space-y-4">
@@ -109,20 +105,9 @@ export function DemoTreeCard({ initialPayload }: DemoTreeCardProps) {
           </span>
         </div>
 
-        {tree.goal_amount_kobo && totalRaisedKobo !== null && (
-          <div className="mt-3">
-            <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-bold">
-              <span className="text-[#111]/70">Goal progress</span>
-              <span className="font-body tabular-nums">
-                {formatNaira(totalRaisedKobo)} / {formatNaira(tree.goal_amount_kobo)}
-              </span>
-            </div>
-            <div className="h-4 w-full overflow-hidden rounded-[12px] border-[2px] border-[#111] bg-[#FFF8E7]">
-              <div
-                className="h-full border-r-[2px] border-[#111] bg-[#FF6B35] transition-all duration-500"
-                style={{ width: `${Math.max(4, goalPct)}%` }}
-              />
-            </div>
+        {tree.is_amounts_public && totalRaisedKobo !== null && (
+          <div className="mt-2 text-xs font-bold text-[#111]/70 tabular-nums">
+            Total raised: {formatNaira(totalRaisedKobo)}
           </div>
         )}
       </div>

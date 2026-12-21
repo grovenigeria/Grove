@@ -16,10 +16,23 @@ npm install
 2. Open the **SQL Editor** and run the migrations in order:
    - `supabase/migrations/0001_init.sql`
    - `supabase/migrations/0002_complete.sql`
+   - `supabase/migrations/0003_hardening_and_boxes.sql`
+   - `supabase/migrations/0004_newsletter_double_opt_in.sql`
    - `supabase/seed.sql` (adds the `/demo` tree and sample gifts)
 3. In **Authentication → URL Configuration**, add:
    - Site URL: `http://localhost:3000` (or your Vercel domain)
    - Redirect URLs: `http://localhost:3000/auth/callback` and `https://your-domain.com/auth/callback`
+4. **Configure 6-Digit Email OTP & Templates**:
+   - In **Authentication → Providers → Email**, set **Email OTP Length** to `6` and **Email OTP Expiration** to `600` seconds (10 minutes).
+   - In **Authentication → Email Templates**, paste each HTML file from `supabase/email-templates/` into the matching template (`confirm-signup.html`, `magic-link.html`, `reauthentication.html`, `change-email.html`, `reset-password.html`).
+5. **Connect Resend as Custom SMTP** (required in production because Supabase's built-in email sender has a very low rate limit):
+   - In **Project Settings → Authentication → SMTP Settings**, enable **Custom SMTP**:
+     - **Host**: `smtp.resend.com`
+     - **Port**: `465`
+     - **Username**: `resend`
+     - **Password**: your `RESEND_API_KEY`
+     - **Sender email**: `noreply@your-verified-domain.com` (must match your verified domain in Resend)
+     - **Sender name**: `Grove`
 
 ### 3. Configure Environment Variables
 

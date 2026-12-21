@@ -1,5 +1,6 @@
 import { getPublicTreePayload } from "@/lib/tree-service";
 import { DEMO_TREE_PAYLOAD } from "@/lib/demo-data";
+import { getGrowthStage } from "@/lib/growth";
 import {
   OG_SIZE,
   renderDefaultOgImage,
@@ -36,17 +37,12 @@ export default async function TreeOgImage({
     return renderDefaultOgImage();
   }
 
-  const goalPct =
-    payload.tree.goal_amount_kobo && payload.totalRaisedKobo !== null
-      ? Math.min(
-          100,
-          Math.round((payload.totalRaisedKobo / payload.tree.goal_amount_kobo) * 100)
-        )
-      : null;
+  const stage = getGrowthStage(payload.totalBoxes);
 
   return renderTreeOgImage({
     title: payload.tree.title,
     purposeLabel: PURPOSE_LABELS[payload.tree.purpose] ?? "Gift tree",
-    goalPct,
+    totalBoxes: payload.totalBoxes,
+    stageName: stage.name,
   });
 }

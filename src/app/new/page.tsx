@@ -39,6 +39,7 @@ function NewTreeForm() {
   const [authChecked, setAuthChecked] = useState(false);
   const [isSignedIn, setIsSignedIn] = useState(false);
 
+  const tiersEnabled = process.env.NEXT_PUBLIC_TIERS_MODE_ENABLED === "true";
   const [purpose, setPurpose] = useState<PurposeId>(validPurpose);
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState(initialSlugParam);
@@ -47,7 +48,6 @@ function NewTreeForm() {
   const [mode, setMode] = useState<"boxes" | "tiers">("boxes");
   const [boxPriceNaira, setBoxPriceNaira] = useState(1000);
   const [maxBoxesPerGift, setMaxBoxesPerGift] = useState(50);
-  const [goalNaira, setGoalNaira] = useState("");
   const [isAmountsPublic, setIsAmountsPublic] = useState(false);
   const [tiers, setTiers] = useState<EditableTier[]>(DEFAULT_TIERS);
   const [submitting, setSubmitting] = useState(false);
@@ -136,10 +136,9 @@ function NewTreeForm() {
           slug: slug.replace(/^-+|-+$/g, ""),
           purpose,
           theme: themeMap[theme] ?? "pop",
-          mode,
+          mode: tiersEnabled ? mode : "boxes",
           boxPriceNaira: Number(boxPriceNaira) || 1000,
           maxBoxesPerGift: Number(maxBoxesPerGift) || 50,
-          goalNaira: goalNaira ? Number(goalNaira) : null,
           tiers: tiers.map((t) => ({
             label: t.label,
             amountNaira: Number(t.amount_naira),
@@ -305,73 +304,55 @@ function NewTreeForm() {
             </div>
           </div>
 
-          {/* Optional Goal & Privacy */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="tree-goal" className="mb-1.5 block text-sm font-bold text-[#111]">
-                Goal Amount in ₦ (Optional)
-              </label>
-              <input
-                id="tree-goal"
-                type="number"
-                min={500}
-                step={100}
-                value={goalNaira}
-                onChange={(e) => setGoalNaira(e.target.value)}
-                placeholder="e.g. 50000"
-                className="nb-input w-full rounded-[12px] px-3.5 py-2.5 font-body tabular-nums text-sm font-bold"
-              />
-            </div>
-
-            <div className="flex items-end">
-              <label className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] border-[2px] border-[#111] bg-[#FFF8E7] p-3">
-                <input
-                  type="checkbox"
-                  checked={isAmountsPublic}
-                  onChange={(e) => setIsAmountsPublic(e.target.checked)}
-                  className="h-4 w-4 accent-[#FF6B35]"
-                />
-                <span className="text-xs font-bold">
-                  Show gift amounts publicly on ornaments
-                </span>
-              </label>
-            </div>
-          </div>
-
-          {/* Gift Mode Selector */}
-          <div>
-            <span className="mb-2 block text-sm font-bold text-[#111]">
-              How friends drop gifts
+          {/* Privacy toggle */}
+          <label className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] border-[2px] border-[#111] bg-[#FFF8E7] p-3">
+            <input
+              type="checkbox"
+              checked={isAmountsPublic}
+              onChange={(e) => setIsAmountsPublic(e.target.checked)}
+              className="h-4 w-4 accent-[#FF6B35]"
+            />
+            <span className="text-xs font-bold">
+              Show box price publicly on the tree (off by default)
             </span>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setMode("boxes")}
-                className={`rounded-[16px] border-[2px] border-[#111] p-3.5 text-left transition-all ${
-                  mode === "boxes" ? "bg-[#7BD389] shadow-[4px_4px_0_#111]" : "bg-[#FFF6E5]"
-                }`}
-              >
-                <div className="font-display text-base">Gift Boxes (Recommended)</div>
-                <div className="mt-0.5 text-xs font-medium text-[#111]/80">
-                  Set one box price. Friends send 1 to 50 boxes as one stacked gift.
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("tiers")}
-                className={`rounded-[16px] border-[2px] border-[#111] p-3.5 text-left transition-all ${
-                  mode === "tiers" ? "bg-[#7BD389] shadow-[4px_4px_0_#111]" : "bg-[#FFF6E5]"
-                }`}
-              >
-                <div className="font-display text-base">Ornament Tiers</div>
-                <div className="mt-0.5 text-xs font-medium text-[#111]/80">
-                  Pick fixed amounts for Leaf, Lantern, Fruit, and Heart ornaments.
-                </div>
-              </button>
-            </div>
-          </div>
+          </label>
 
-          {mode === "boxes" ? (
+          {/* Gift Mode Selector (hidden unless TIERS_MODE_ENABLED=true) */}
+          {tiersEnabled && (
+            <div>
+              <span className="mb-2 block text-sm font-bold text-[#111]">
+                How friends drop gifts
+              </span>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setMode("boxes")}
+                  className={`rounded-[16px] border-[2px] border-[#111] p-3.5 text-left transition-all ${
+                    mode === "boxes" ? "bg-[#7BD389] shadow-[4px_4px_0_#111]" : "bg-[#FFF6E5]"
+                  }`}
+                >
+                  <div className="font-display text-base">Gift Boxes (Recommended)</div>
+                  <div className="mt-0.5 text-xs font-medium text-[#111]/80">
+                    Set one box price. Friends send 1 to 50 boxes as one stacked gift.
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("tiers")}
+                  className={`rounded-[16px] border-[2px] border-[#111] p-3.5 text-left transition-all ${
+                    mode === "tiers" ? "bg-[#7BD389] shadow-[4px_4px_0_#111]" : "bg-[#FFF6E5]"
+                  }`}
+                >
+                  <div className="font-display text-base">Ornament Tiers</div>
+                  <div className="mt-0.5 text-xs font-medium text-[#111]/80">
+                    Pick fixed amounts for Leaf, Lantern, Fruit, and Heart ornaments.
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(!tiersEnabled || mode === "boxes") ? (
             <div className="grid gap-4 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="box-price" className="mb-1.5 block text-xs font-bold uppercase">

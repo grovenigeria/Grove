@@ -3,7 +3,12 @@
 import { forwardRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { PublicGift, TreeMode, TreeThemeId } from "@/lib/types";
-import { getEvolutionStage, getSlotPosition } from "@/lib/tree-slots";
+import { getSlotPosition } from "@/lib/tree-slots";
+import {
+  getGrowthStage,
+  getGroveSaplingCount,
+  getTreeScale,
+} from "@/lib/growth";
 import { OrnamentSvg } from "./OrnamentSvg";
 import { GiftBoxSvg } from "./GiftBoxSvg";
 
@@ -42,14 +47,11 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
   ) {
     const [swingingId, setSwingingId] = useState<string | null>(null);
     const confirmedCount = gifts.length;
-    const growthMetric =
-      mode === "boxes"
-        ? totalBoxes ?? gifts.reduce((acc, g) => acc + (g.quantity || 1), 0)
-        : confirmedCount;
-    const evolution = getEvolutionStage(growthMetric, mode);
-    const canopyScale =
-      evolution.stage === "full" ? 1.05 : evolution.stage === "bloom" ? 1.0 : 0.94;
-    const ornamentBoost = evolution.stage === "full" ? 1.1 : 1;
+    const boxesCount = totalBoxes ?? gifts.reduce((acc, g) => acc + (g.quantity || 1), 0);
+    const growthStage = getGrowthStage(boxesCount);
+    const canopyScale = getTreeScale(boxesCount);
+    const saplingCount = getGroveSaplingCount(boxesCount);
+    const ornamentBoost = growthStage.index >= 5 ? 1.08 : 1;
 
     function handleOrnamentTap(gift: PublicGift) {
       setSwingingId(gift.id);
@@ -120,12 +122,39 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
             strokeLinecap="round"
           />
 
+          {/* Grove saplings planted around the main tree past 250 boxes (1 per 100 boxes, up to 12) */}
+          {saplingCount > 0 &&
+            Array.from({ length: saplingCount }).map((_, idx) => {
+              const positions = [66, 534, 108, 492, 152, 448, 86, 514, 130, 470, 174, 426];
+              const sx = positions[idx % positions.length];
+              return (
+                <g key={idx} transform={`translate(${sx}, 462)`}>
+                  <line x1="0" y1="0" x2="0" y2="-22" stroke="#6B4A2F" strokeWidth="3" strokeLinecap="round" />
+                  <circle cx="0" cy="-26" r="10" fill="var(--canopy-sage)" stroke="#111111" strokeWidth="2.2" />
+                  <circle cx="-6" cy="-20" r="6" fill="var(--canopy-deep)" stroke="#111111" strokeWidth="2" />
+                </g>
+              );
+            })}
+
           {/* Hand-drawn canopy shape */}
           <motion.g
             animate={{ scale: canopyScale }}
-            transition={{ type: "spring", stiffness: 160, damping: 16 }}
+            transition={{ type: "spring", stiffness: 200, damping: 16 }}
             style={{ transformOrigin: "300px 230px" }}
           >
+            {/* Extra upper canopy layer for Grand / Ancient stages */}
+            {growthStage.index >= 6 && (
+              <ellipse
+                cx="300"
+                cy="118"
+                rx="132"
+                ry="64"
+                fill="var(--canopy-deep)"
+                stroke="#111111"
+                strokeWidth="3.5"
+              />
+            )}
+
             {/* Hard offset shadow */}
             <path d={HAND_DRAWN_CANOPY_PATH} fill="#111111" transform="translate(6, 6)" />
 
@@ -153,8 +182,8 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
               />
             </g>
 
-            {/* Stage 2 & Stage 3 simple flat blossoms */}
-            {(evolution.stage === "bloom" || evolution.stage === "full") && (
+            {/* Stage 2+ simple flat blossoms */}
+            {growthStage.index >= 2 && (
               <g>
                 <circle cx="136" cy="182" r="6" fill="#FF6B35" stroke="#111111" strokeWidth="2" />
                 <circle cx="464" cy="176" r="6" fill="#FFD93D" stroke="#111111" strokeWidth="2" />
@@ -164,8 +193,8 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
               </g>
             )}
 
-            {/* Stage 3 Full Bloom: extra flowers and leaves (no glow, no sparkles) */}
-            {evolution.stage === "full" && (
+            {/* Stage 4+ (Mid-bloom & higher): extra flowers and leaves (no glow, no sparkles) */}
+            {growthStage.index >= 4 && (
               <g>
                 <circle cx="206" cy="96" r="6" fill="#FFD93D" stroke="#111111" strokeWidth="2" />
                 <circle cx="402" cy="100" r="6" fill="#FF6B35" stroke="#111111" strokeWidth="2" />

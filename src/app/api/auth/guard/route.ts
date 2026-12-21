@@ -7,7 +7,7 @@ import { hashIp, logSecurityEvent } from "@/lib/logger";
 
 const authGuardSchema = z
   .object({
-    action: z.enum(["signin", "signup", "magic", "reset"]),
+    action: z.enum(["otp_send", "otp_verify", "signin", "signup", "magic", "reset"]),
     turnstileToken: z.string().max(2048).optional(),
     failureCount: z.number().int().min(0).max(20).default(0),
   })
@@ -23,21 +23,6 @@ export async function POST(req: NextRequest) {
     req.headers.get("x-real-ip") ||
     "unknown";
 
-  const rl = await rateLimitSliding(`auth:guard:${hashIp(ip)}`, 12, 600);
-  if (!rl.allowed) {
-    await logSecurityEvent({
-      eventType: "auth_rate_limit",
-      severity: "medium",
-      ip,
-      path: "/api/auth/guard",
-      detail: "Auth attempt rate limit exceeded",
-    });
-    return NextResponse.json(
-      { error: `Too many attempts. Please wait ${rl.retryAfterSec}s.` },
-      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
-    );
-  }
-
   let rawBody: unknown;
   try {
     rawBody = await req.json();
@@ -51,7 +36,26 @@ export async function POST(req: NextRequest) {
   }
 
   const { action, turnstileToken, failureCount } = parsed.data;
-  const needsTurnstile = action === "signup" || failureCount >= 3;
+  const maxAttempts = action === "otp_send" ? 5 : action === "otp_verify" ? 8 : 12;
+  const windowSec = action === "otp_send" ? 600 : 600;
+
+  const rl = await rateLimitSliding(`auth:${action}:${hashIp(ip)}`, maxAttempts, windowSec);
+  if (!rl.allowed) {
+    await logSecurityEvent({
+      eventType: "auth_rate_limit",
+      severity: "medium",
+      ip,
+      path: "/api/auth/guard",
+      detail: `Rate limit exceeded for ${action}`,
+    });
+    return NextResponse.json(
+      { error: `Too many attempts. Please wait ${rl.retryAfterSec}s.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+
+  const needsTurnstile =
+    action === "otp_send" || action === "signup" || failureCount >= 3;
 
   if (needsTurnstile) {
     const ok = await verifyTurnstileToken(turnstileToken, ip);
