@@ -163,7 +163,7 @@ export default function AboutPage() {
         </section>
 
         {/* Commitments */}
-        <section className="bg-[#FFF6E5] pb-16 lg:pb-24 mb-10">
+        <section className="bg-[#FFF6E5] pb-16 lg:pb-24">
           <div className="mx-auto max-w-[1200px] px-4">
             <div className="grove-panel bg-white p-6 sm:p-10">
               <h2 className="font-display text-3xl text-[#12372A] sm:text-4xl">
