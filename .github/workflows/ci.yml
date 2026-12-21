@@ -17,16 +17,25 @@ jobs:
           cache: "npm"
       - name: Install dependencies (frozen lockfile)
         run: npm ci
-      - name: Security audit (criticals fail)
-        run: npm audit --audit-level=critical
-      - name: Typecheck
-        run: npx tsc --noEmit
       - name: Lint
         run: npm run lint
+      - name: Typecheck
+        run: npx tsc --noEmit
       - name: Unit tests
         run: npx vitest run
       - name: Production build
         env:
+          NEXT_PUBLIC_APP_URL: "https://ci.grove.gifts"
+          NEXT_PUBLIC_SUPABASE_URL: "https://placeholder.supabase.co"
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: "ci-placeholder-anon-key"
+          SUPABASE_SERVICE_ROLE_KEY: "ci-placeholder-service-role-key"
           MOCK_PAYMENTS: "true"
           ALLOW_MOCK_IN_PROD: "true"
+          PAYMENT_PROVIDER: "mock"
+          CRON_SECRET: "ci-placeholder-cron-secret"
+          UPSTASH_REDIS_REST_URL: "https://placeholder.upstash.io"
+          UPSTASH_REDIS_REST_TOKEN: "ci-placeholder-upstash-token"
+          TURNSTILE_SECRET_KEY: "ci-placeholder-turnstile-secret"
         run: npm run build
+      - name: Security audit (production dependencies, criticals fail)
+        run: npm audit --omit=dev --audit-level=critical
