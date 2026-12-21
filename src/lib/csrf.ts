@@ -1,32 +1,36 @@
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 /**
  * Same-origin CSRF guard for state-changing API routes.
+ * Returns true if the request is same-origin (or safe method), false otherwise.
  * Paystack webhooks are exempt (verified via HMAC SHA512 signature).
  */
-export function verifySameOrigin(req: NextRequest): NextResponse | null {
+export function verifySameOrigin(req: NextRequest): boolean {
   const method = req.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-    return null;
+    return true;
   }
 
   const origin = req.headers.get("origin");
-  const host = req.headers.get("host");
+  const referer = req.headers.get("referer");
+  const host =
+    req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    req.headers.get("host");
 
-  if (!origin || !host) {
-    // Allow same-origin server-to-server or curl in non-production only if host matches
-    if (process.env.NODE_ENV !== "production") return null;
-    return NextResponse.json({ error: "CSRF check failed: missing origin" }, { status: 403 });
+  if (!host) {
+    return process.env.NODE_ENV !== "production";
+  }
+
+  const candidate = origin || referer;
+  if (!candidate) {
+    // Allow missing Origin/Referer only in local dev
+    return process.env.NODE_ENV !== "production";
   }
 
   try {
-    const originHost = new URL(origin).host;
-    if (originHost !== host) {
-      return NextResponse.json({ error: "CSRF check failed: origin mismatch" }, { status: 403 });
-    }
+    const candidateHost = new URL(candidate).host;
+    return candidateHost === host;
   } catch {
-    return NextResponse.json({ error: "CSRF check failed: invalid origin" }, { status: 403 });
+    return false;
   }
-
-  return null;
 }
