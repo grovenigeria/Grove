@@ -12,9 +12,12 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get("redirectTo") || "/dashboard";
+  const wantsSignUp = searchParams.get("mode") === "signup";
 
-  const [mode, setMode] = useState<"magic" | "password" | "reset">("magic");
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [mode, setMode] = useState<"magic" | "password" | "reset">(
+    wantsSignUp ? "password" : "magic"
+  );
+  const [isSignUp, setIsSignUp] = useState(wantsSignUp);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [failureCount, setFailureCount] = useState(0);

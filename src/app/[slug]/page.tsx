@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { Navbar } from "@/components/Navbar";
 import { PublicTreeView } from "@/components/PublicTreeView";
+import { TreeLoadingFallback } from "@/components/TreeLoadingFallback";
 import { getPublicTreePayload } from "@/lib/tree-service";
+import { DEMO_TREE_PAYLOAD } from "@/lib/demo-data";
 
 interface TreePageProps {
   params: Promise<{ slug: string }>;
@@ -31,7 +33,10 @@ export async function generateMetadata({ params }: TreePageProps): Promise<Metad
 async function TreeContent({ params, searchParams }: TreePageProps) {
   const { slug } = await params;
   const sp = await searchParams;
-  const payload = await getPublicTreePayload(slug);
+  const payload =
+    slug.toLowerCase() === "demo"
+      ? DEMO_TREE_PAYLOAD
+      : await getPublicTreePayload(slug);
 
   if (!payload) {
     notFound();
@@ -51,15 +56,7 @@ export default function TreePage({ params, searchParams }: TreePageProps) {
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
-      <Suspense
-        fallback={
-          <main className="mx-auto w-full max-w-4xl px-4 py-12">
-            <div className="nb-card rounded-2xl bg-white p-8 text-center font-body tabular-nums text-sm font-bold">
-              Growing tree...
-            </div>
-          </main>
-        }
-      >
+      <Suspense fallback={<TreeLoadingFallback />}>
         <TreeContent params={params} searchParams={searchParams} />
       </Suspense>
     </div>

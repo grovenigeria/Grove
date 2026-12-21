@@ -96,7 +96,7 @@ export async function middleware(request: NextRequest) {
     );
 
     if (isProtected && !user) {
-      const loginUrl = new URL("/signin", request.url);
+      const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("redirectTo", `${pathname}${search}`);
       const redirectRes = NextResponse.redirect(loginUrl);
       redirectRes.headers.set("Content-Security-Policy", csp);

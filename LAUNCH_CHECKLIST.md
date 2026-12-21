@@ -30,4 +30,6 @@ Set every variable from `.env.example` in Vercel (Production):
 - Create an Upstash Redis database and copy REST URL + token.
 - Verify your sending domain in Resend (SPF/DKIM DNS records).
 - Point UptimeRobot / Better Stack to `https://grove.gifts/api/health`.
-- Confirm Vercel Cron (`vercel.json`) is active for `/api/cron/reconcile`.
+- **Cron jobs**:
+  - **Vercel Hobby**: `vercel.json` is set to run `/api/cron/reconcile` once daily (`0 3 * * *`) to stay within Hobby limits, while `.github/workflows/cron.yml` runs every 10 minutes using GitHub Secrets `APP_URL` and `CRON_SECRET`.
+  - **Vercel Pro**: Change `vercel.json` back to `*/15 * * * *` (or `*/10 * * * *`) and disable `.github/workflows/cron.yml`.

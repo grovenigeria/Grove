@@ -5,6 +5,9 @@ import type { PublicGift, PublicTreePayload, TreeRecord } from "@/lib/types";
 export async function getPublicTreePayload(
   slug: string
 ): Promise<PublicTreePayload | null> {
+  if (slug.toLowerCase() === "demo") {
+    return null;
+  }
   const admin = createAdminClient();
   if (!admin) return null;
 
