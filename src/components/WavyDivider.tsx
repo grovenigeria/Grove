@@ -10,7 +10,7 @@ export function WavyDivider({ fillHex, bgHex = "transparent" }: WavyDividerProps
   return (
     <div
       aria-hidden="true"
-      className="w-full overflow-hidden leading-none"
+      className="-mb-px w-full overflow-hidden leading-none"
       style={{ backgroundColor: bgHex }}
     >
       <svg

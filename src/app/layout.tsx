@@ -33,15 +33,43 @@ const gochiHand = Gochi_Hand({
   adjustFontFallback: true,
 });
 
+const appUrl = (
+  process.env.NEXT_PUBLIC_APP_URL || "https://grove.gifts"
+).replace(/\/$/, "");
+
 export const metadata: Metadata = {
-  title: "Grove — Wetin you carry for me?",
+  metadataBase: new URL(appUrl),
+  title: "Grove - Send a gift they can see",
   description:
-    "Send a gift they can see. Your name and wish hang on their tree. No app, no login.",
+    "Drop a gift on someone's tree. Your name and your wish hang there for good. No app, no login.",
+  icons: {
+    icon: [
+      { url: "/icon.svg?v=2", type: "image/svg+xml" },
+      { url: "/favicon.ico?v=2", sizes: "32x32" },
+    ],
+    apple: [{ url: "/apple-icon.png?v=2", sizes: "180x180", type: "image/png" }],
+  },
   openGraph: {
-    title: "Grove — Wetin you carry for me?",
+    title: "Grove - Send a gift they can see",
     description:
-      "Send a gift they can see. Your name and wish hang on their tree. No app, no login.",
+      "Drop a gift on someone's tree. Your name and your wish hang there for good. No app, no login.",
     type: "website",
+    url: appUrl,
+    images: [
+      {
+        url: `${appUrl}/opengraph-image?v=2`,
+        width: 1200,
+        height: 630,
+        alt: "Grove - Send a gift they can see",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Grove - Send a gift they can see",
+    description:
+      "Drop a gift on someone's tree. Your name and your wish hang there for good. No app, no login.",
+    images: [`${appUrl}/twitter-image?v=2`],
   },
 };
 

@@ -19,13 +19,25 @@ export async function generateMetadata({ params }: TreePageProps): Promise<Metad
     return { title: "Tree Not Found — Grove" };
   }
 
+  const appUrl = (
+    process.env.NEXT_PUBLIC_APP_URL || "https://grove.gifts"
+  ).replace(/\/$/, "");
+  const ogImg = `${appUrl}/${slug}/opengraph-image?v=2`;
+
   return {
     title: `${payload.tree.title} — Grove`,
-    description: `Drop a gift and plant a wish on ${payload.tree.title}. ${payload.giftCount} ornaments already on the tree!`,
+    description: `Drop a gift and leave a wish on ${payload.tree.title}.`,
     openGraph: {
       title: `${payload.tree.title} — Grove`,
-      description: `Tap to drop an ornament and leave a wish on ${payload.tree.title}.`,
+      description: `Drop a gift and leave a wish on ${payload.tree.title}.`,
       type: "website",
+      images: [{ url: ogImg, width: 1200, height: 630, alt: payload.tree.title }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${payload.tree.title} — Grove`,
+      description: `Drop a gift and leave a wish on ${payload.tree.title}.`,
+      images: [ogImg],
     },
   };
 }

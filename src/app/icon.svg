@@ -1,0 +1,11 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="64" height="64" rx="14" fill="#12372A"/>
+  <!-- Short string -->
+  <path d="M32 8V15" stroke="#FFF6E5" stroke-width="3" stroke-linecap="round"/>
+  <!-- Tiny cap -->
+  <rect x="26" y="14" width="12" height="6" rx="2.5" fill="#FFE27A" stroke="#111111" stroke-width="2.5"/>
+  <!-- Large orange round ornament with 2px-equivalent ink outline -->
+  <circle cx="32" cy="36" r="17" fill="#FF6B35" stroke="#111111" stroke-width="3.5"/>
+  <!-- Simple highlight arc (flat, no sparkle) -->
+  <path d="M23.5 31C24.5 27.5 27.5 25.5 30.5 25" stroke="#FFF6E5" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
