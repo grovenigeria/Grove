@@ -63,14 +63,16 @@ export default function ContactPage() {
             />
 
             <div className="flex flex-col gap-3 sm:flex-row">
-              <a
-                href="https://wa.me/2348000000000"
-                target="_blank"
-                rel="noreferrer"
-                className="nb-btn inline-flex min-h-[52px] flex-1 items-center justify-center bg-[#7BD389] px-5 font-bold text-base font-extrabold text-[#111]"
-              >
-                Chat on WhatsApp
-              </a>
+              {process.env.NEXT_PUBLIC_WHATSAPP_NUMBER && (
+                <a
+                  href={`https://wa.me/${process.env.NEXT_PUBLIC_WHATSAPP_NUMBER.replace(/\D/g, "")}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="nb-btn inline-flex min-h-[52px] flex-1 items-center justify-center bg-[#7BD389] px-5 font-bold text-base font-extrabold text-[#111]"
+                >
+                  Chat on WhatsApp
+                </a>
+              )}
               <a
                 href="mailto:hello@grove.gifts"
                 className="nb-btn inline-flex min-h-[52px] flex-1 items-center justify-center bg-white px-5 font-bold text-base font-extrabold text-[#111]"

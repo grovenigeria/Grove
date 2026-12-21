@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { Logo } from "@/components/Logo";
@@ -21,7 +21,26 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [forOpen, setForOpen] = useState(false);
+  const [mobileForOpen, setMobileForOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setForOpen(false);
+      }
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setForOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, []);
 
   useEffect(() => {
     queueMicrotask(() => setPathname(window.location.pathname));
@@ -105,6 +124,7 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
 
           {/* Use cases dropdown */}
           <div
+            ref={dropdownRef}
             className="relative"
             onMouseEnter={() => setForOpen(true)}
             onMouseLeave={() => setForOpen(false)}
@@ -191,7 +211,7 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
             </>
           ) : (
             <Link
-              href="/signin"
+              href="/login"
               className="px-3 text-sm font-bold text-[#111] hover:text-[#FF6B35]"
             >
               Sign in
@@ -290,38 +310,69 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
                 })}
               </div>
 
-              {/* Use Cases Row */}
+              {/* Use Cases Dropdown */}
               <motion.div
                 initial={{ y: 8, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 transition={{ duration: 0.18, delay: 0.16 }}
               >
-                <div className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-[#111]/60">
-                  Use cases
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Link
-                    href="/for-creators"
-                    onClick={() => setMenuOpen(false)}
-                    className="rounded-full border-[2px] border-[#111] bg-[#7BD389] px-3.5 py-1.5 text-xs font-extrabold text-[#111]"
+                <button
+                  type="button"
+                  onClick={() => setMobileForOpen((v) => !v)}
+                  aria-expanded={mobileForOpen}
+                  className="flex w-full items-center justify-between rounded-[14px] border-[2px] border-[#111] bg-white px-3.5 py-2.5 text-sm font-bold text-[#111]"
+                >
+                  <span>Use cases</span>
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    aria-hidden="true"
+                    className={`transition-transform ${mobileForOpen ? "rotate-180" : ""}`}
                   >
-                    Creators
-                  </Link>
-                  <Link
-                    href="/for-groups"
-                    onClick={() => setMenuOpen(false)}
-                    className="rounded-full border-[2px] border-[#111] bg-[#A8D8EA] px-3.5 py-1.5 text-xs font-extrabold text-[#111]"
-                  >
-                    Groups
-                  </Link>
-                  <Link
-                    href="/for-occasions"
-                    onClick={() => setMenuOpen(false)}
-                    className="rounded-full border-[2px] border-[#111] bg-[#E8B4A0] px-3.5 py-1.5 text-xs font-extrabold text-[#111]"
-                  >
-                    Occasions
-                  </Link>
-                </div>
+                    <path
+                      d="M3 4.5L6 7.5L9 4.5"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+                {mobileForOpen && (
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    <Link
+                      href="/for-creators"
+                      onClick={() => {
+                        setMobileForOpen(false);
+                        setMenuOpen(false);
+                      }}
+                      className="rounded-[12px] border-[2px] border-[#111] bg-[#7BD389] px-3 py-2 text-center text-xs font-extrabold text-[#111]"
+                    >
+                      Creators
+                    </Link>
+                    <Link
+                      href="/for-groups"
+                      onClick={() => {
+                        setMobileForOpen(false);
+                        setMenuOpen(false);
+                      }}
+                      className="rounded-[12px] border-[2px] border-[#111] bg-[#A8D8EA] px-3 py-2 text-center text-xs font-extrabold text-[#111]"
+                    >
+                      Groups
+                    </Link>
+                    <Link
+                      href="/for-occasions"
+                      onClick={() => {
+                        setMobileForOpen(false);
+                        setMenuOpen(false);
+                      }}
+                      className="rounded-[12px] border-[2px] border-[#111] bg-[#E8B4A0] px-3 py-2 text-center text-xs font-extrabold text-[#111]"
+                    >
+                      Occasions
+                    </Link>
+                  </div>
+                )}
               </motion.div>
 
               {/* Actions */}
@@ -341,7 +392,7 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
                   </Link>
                 ) : (
                   <Link
-                    href="/signin"
+                    href="/login"
                     onClick={() => setMenuOpen(false)}
                     className="flex min-h-[46px] items-center justify-center rounded-full border-[2px] border-[#111] bg-white text-sm font-bold text-[#111]"
                   >

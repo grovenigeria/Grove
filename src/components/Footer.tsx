@@ -5,6 +5,22 @@ import { Logo } from "@/components/Logo";
 import { NewsletterStrip } from "@/components/NewsletterStrip";
 
 export function Footer() {
+  const whatsappNumber = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER?.replace(/\D/g, "");
+  const socialLinks = [
+    process.env.NEXT_PUBLIC_INSTAGRAM_URL
+      ? { label: "Instagram", href: process.env.NEXT_PUBLIC_INSTAGRAM_URL }
+      : null,
+    process.env.NEXT_PUBLIC_X_URL
+      ? { label: "X", href: process.env.NEXT_PUBLIC_X_URL }
+      : null,
+    process.env.NEXT_PUBLIC_TIKTOK_URL
+      ? { label: "TikTok", href: process.env.NEXT_PUBLIC_TIKTOK_URL }
+      : null,
+    whatsappNumber
+      ? { label: "WhatsApp", href: `https://wa.me/${whatsappNumber}` }
+      : null,
+  ].filter((item): item is { label: string; href: string } => item !== null);
+
   return (
     <footer>
       <NewsletterStrip />
@@ -22,24 +38,21 @@ export function Footer() {
                 Turn ordinary transfers into ornaments, names, and wishes people keep. Paid
                 securely via Paystack.
               </p>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { label: "Instagram", href: "https://instagram.com" },
-                  { label: "X", href: "https://x.com" },
-                  { label: "TikTok", href: "https://tiktok.com" },
-                  { label: "WhatsApp", href: "https://wa.me/2348000000000" },
-                ].map((social) => (
-                  <a
-                    key={social.label}
-                    href={social.href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-full border-[2px] border-[#FFF6E5]/30 px-3.5 py-1.5 text-xs font-bold text-[#FFF6E5] transition-colors hover:border-[#7BD389] hover:text-[#7BD389]"
-                  >
-                    {social.label}
-                  </a>
-                ))}
-              </div>
+              {socialLinks.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {socialLinks.map((social) => (
+                    <a
+                      key={social.label}
+                      href={social.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-full border-[2px] border-[#FFF6E5]/30 px-3.5 py-1.5 text-xs font-bold text-[#FFF6E5] transition-colors hover:border-[#7BD389] hover:text-[#7BD389]"
+                    >
+                      {social.label}
+                    </a>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* 3 Clean Link Columns */}

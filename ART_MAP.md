@@ -20,3 +20,13 @@ All 11 generated artwork files in `public/` have been inspected and wired direct
 | `/Ornaments-pattern.jpeg` | Seamless ornaments on tangerine | Home Statement / CTA subtle pattern accent |
 | `/Envelopesandnote-pattern.jpeg` | Seamless envelopes & notes on warm yellow | Home Wish Line & `/for-occasions` subtle pattern |
 | `/Confetti-pattern.jpeg` | Seamless confetti & streamers on deep forest green | Home Final CTA & `/security` deep-green background pattern |
+
+## Missing Artwork (Fallback SVGs Currently Active)
+| Expected Path | Purpose | Current Fallback |
+| --- | --- | --- |
+| `/public/art/boxes/box-1.png` | Single gift box ornament (qty = 1) | Thick-outlined flat-color SVG gift box in `GiftBoxSvg.tsx` |
+| `/public/art/boxes/box-small-stack.png` | Small stack of gift boxes (qty = 2–9) | Thick-outlined SVG 2-box stack + `×N` badge |
+| `/public/art/boxes/box-big-stack.png` | Larger stack of gift boxes (qty = 10–24) | Thick-outlined SVG 3-box stack + `×N` badge |
+| `/public/art/boxes/box-pile.png` | Gift box pile with ribbon (qty = 25–50) | Thick-outlined SVG wide pile + `×N` badge |
+| `/public/art/tree-wedding.png` | Dedicated Wedding tree portrait | Reuses `/Tree-growth-3.png` |
+| `/public/art/tree-festive.png` | Dedicated Christmas / Eid festive tree portrait | Reuses `/Tree-growth-3.png` |

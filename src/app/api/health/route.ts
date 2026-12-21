@@ -1,8 +1,24 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isMockPaymentsEnabled } from "@/lib/env";
 
-export async function GET() {
+const TRACKED_ENV_NAMES = [
+  "NEXT_PUBLIC_APP_URL",
+  "NEXT_PUBLIC_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "PAYSTACK_SECRET_KEY",
+  "NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY",
+  "CRON_SECRET",
+  "UPSTASH_REDIS_REST_URL",
+  "UPSTASH_REDIS_REST_TOKEN",
+  "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
+  "TURNSTILE_SECRET_KEY",
+  "RESEND_API_KEY",
+  "ADMIN_EMAILS",
+] as const;
+
+export async function GET(req: NextRequest) {
   const startedAt = Date.now();
   const checks: Record<string, { ok: boolean; latencyMs?: number }> = {};
 
@@ -56,13 +72,23 @@ export async function GET() {
     checks.redis = { ok: process.env.NODE_ENV !== "production", latencyMs: 0 };
   }
 
+  const envPresent: Record<string, boolean> = {};
+  for (const name of TRACKED_ENV_NAMES) {
+    envPresent[name] = Boolean(process.env[name] && process.env[name]!.trim().length > 0);
+  }
+
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin;
   const allOk = Object.values(checks).every((c) => c.ok);
+
   return NextResponse.json(
     {
       status: allOk ? "ok" : "degraded",
       timestamp: new Date().toISOString(),
       durationMs: Date.now() - startedAt,
+      appUrl,
+      mockPayments: isMockPaymentsEnabled(),
       checks,
+      envPresent,
     },
     { status: allOk ? 200 : 503 }
   );
