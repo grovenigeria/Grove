@@ -10,9 +10,14 @@ import { hashIp, logAuditEvent, logSecurityEvent, logStructured } from "@/lib/lo
 import {
   rateLimitSliding,
   checkCardTestingStatus,
+  resolveClientIp,
+  formatRetryAfterMinutes,
 } from "@/lib/rate-limit";
 import {
   FIXED_BOX_PRICE_KOBO,
+  getGiftInitIpLimit,
+  getGiftInitIpTreeLimit,
+  getGiftInitWindowSec,
   getMaxBoxesPerGift,
   getMaxGiftKobo,
   getMinGiftKobo,
@@ -42,12 +47,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "unknown";
+  const client = resolveClientIp(req.headers);
   const ua = req.headers.get("user-agent") ?? "";
-  const fingerprint = hashIp(`${ip}:${ua.slice(0, 80)}`);
+  const fingerprint = client.ip
+    ? hashIp(`${client.ip}:${ua.slice(0, 80)}`)
+    : client.rateLimitSubject;
 
   // Card-testing protection
   const cardStatus = await checkCardTestingStatus(fingerprint);
@@ -55,7 +59,7 @@ export async function POST(req: NextRequest) {
     await logSecurityEvent({
       eventType: "card_testing_blocked",
       severity: "high",
-      ip,
+      ip: client.ip,
       path: "/api/gifts/init",
       detail: "Blocked for 1h after repeated failed attempts",
     });
@@ -68,18 +72,26 @@ export async function POST(req: NextRequest) {
     await new Promise((r) => setTimeout(r, cardStatus.slowDownMs));
   }
 
-  // Sliding-window IP rate limit (5 pending gifts per hour default)
-  const ipRl = await rateLimitSliding(`gifts:init:ip:${hashIp(ip)}`, 5, 3600);
+  // Sliding-window IP rate limit (default 20 attempts per 10 minutes, configurable by env)
+  const windowSec = getGiftInitWindowSec();
+  const ipLimit = getGiftInitIpLimit();
+  const ipKey = `gifts:init:ip:${client.rateLimitSubject}`;
+  const ipRl = await rateLimitSliding(ipKey, ipLimit, windowSec);
   if (!ipRl.allowed) {
+    logStructured("warn", "gifts.init.rate_limit_blocked", {
+      key: ipKey,
+      retryAfterSec: ipRl.retryAfterSec,
+      isFallback: client.isFallback,
+    });
     await logSecurityEvent({
       eventType: "rate_limit_hit",
       severity: "medium",
-      ip,
+      ip: client.ip,
       path: "/api/gifts/init",
-      detail: "gifts/init IP limit exceeded",
+      detail: { message: "gifts/init IP limit exceeded", key: ipKey },
     });
     return NextResponse.json(
-      { error: `Too many gift attempts. Try again in ${ipRl.retryAfterSec}s.` },
+      { error: `Too many gift attempts. Try again in ${formatRetryAfterMinutes(ipRl.retryAfterSec)}.` },
       { status: 429, headers: { "Retry-After": String(ipRl.retryAfterSec) } }
     );
   }
@@ -113,18 +125,43 @@ export async function POST(req: NextRequest) {
   } = parsed.data;
 
   // Turnstile verification (required in prod when configured or when card-testing flagged)
-  const turnstile = await verifyTurnstileToken(turnstileToken, ip);
+  const turnstile = await verifyTurnstileToken(turnstileToken, client.ip ?? undefined);
   if (!turnstile.ok) {
     await logSecurityEvent({
       eventType: "turnstile_failed",
       severity: "medium",
-      ip,
+      ip: client.ip,
       path: "/api/gifts/init",
       detail: "Turnstile failed on gift init",
     });
     return NextResponse.json(
       { error: "Security check failed. Please refresh and try again." },
       { status: 403 }
+    );
+  }
+
+  // Per-IP+tree pending gift limit (default 10 per 10 minutes, configurable by env)
+  const ipTreeLimit = getGiftInitIpTreeLimit();
+  const ipTreeKey = `gifts:init:ip_tree:${client.rateLimitSubject}:${treeId}`;
+  const ipTreeRl = await rateLimitSliding(ipTreeKey, ipTreeLimit, windowSec);
+  if (!ipTreeRl.allowed) {
+    logStructured("warn", "gifts.init.rate_limit_blocked", {
+      key: ipTreeKey,
+      retryAfterSec: ipTreeRl.retryAfterSec,
+      isFallback: client.isFallback,
+    });
+    await logSecurityEvent({
+      eventType: "rate_limit_hit",
+      severity: "medium",
+      ip: client.ip,
+      path: "/api/gifts/init",
+      detail: { message: "gifts/init IP+tree limit exceeded", key: ipTreeKey },
+    });
+    return NextResponse.json(
+      {
+        error: `Too many gift attempts on this tree. Try again in ${formatRetryAfterMinutes(ipTreeRl.retryAfterSec)}.`,
+      },
+      { status: 429, headers: { "Retry-After": String(ipTreeRl.retryAfterSec) } }
     );
   }
 
@@ -308,7 +345,7 @@ export async function POST(req: NextRequest) {
       action: "gift_checkout_initialized",
       targetType: "gift",
       targetId: gift.id,
-      ip,
+      ip: client.ip ?? undefined,
       metadata: { provider: paymentClient.id, tree_id: tree.id, quantity },
     });
 

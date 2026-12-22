@@ -26,7 +26,15 @@ export function AppShell({
   const [accountOpen, setAccountOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(initialIsAdmin);
   const [email, setEmail] = useState<string | null>(userEmail);
+  const [activeHash, setActiveHash] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncHash = () => setActiveHash(window.location.hash || "");
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, [pathname]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -83,14 +91,63 @@ export function AppShell({
 
   const myTreeHref = treeSlug ? `/${treeSlug}` : "/new";
   const navItems = [
-    { label: "My tree", href: myTreeHref, kind: "link" as const },
-    { label: "Share", href: "#share", kind: "share" as const },
-    { label: "Payouts", href: "/dashboard#payouts", kind: "link" as const },
-    { label: "Settings", href: "/dashboard#settings", kind: "link" as const },
+    { label: "My tree", href: myTreeHref, kind: "link" as const, icon: "tree" as const },
+    { label: "Share", href: "#share", kind: "share" as const, icon: "share" as const },
+    { label: "Payouts", href: "/dashboard#payouts", kind: "link" as const, icon: "payouts" as const },
+    { label: "Settings", href: "/dashboard#settings", kind: "link" as const, icon: "settings" as const },
   ];
 
+  function isTabActive(item: (typeof navItems)[number]) {
+    if (item.kind === "share") return false;
+    if (item.href.includes("#")) {
+      const [base, hash] = item.href.split("#");
+      return pathname === base && activeHash === `#${hash}`;
+    }
+    return pathname === item.href;
+  }
+
+  function renderTabIcon(icon: (typeof navItems)[number]["icon"]) {
+    switch (icon) {
+      case "tree":
+        return (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 3 6.5 11h3.5l-3 5h10l-3-5h3.5L12 3Z" />
+            <path d="M12 16v5" />
+            <path d="M8 21h8" />
+          </svg>
+        );
+      case "share":
+        return (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" />
+            <path d="M16 6l-4-4-4 4" />
+            <path d="M12 2v13" />
+          </svg>
+        );
+      case "payouts":
+        return (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2.5" />
+            <path d="M3 10h18" />
+            <path d="M15 14h2" />
+          </svg>
+        );
+      case "settings":
+        return (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 7h8" />
+            <path d="M16 7h4" />
+            <circle cx="14" cy="7" r="2" />
+            <path d="M4 17h4" />
+            <path d="M12 17h8" />
+            <circle cx="10" cy="17" r="2" />
+          </svg>
+        );
+    }
+  }
+
   return (
-    <div className="min-h-screen bg-[#FFF6E5] text-[#111] pb-20 lg:pb-10">
+    <div className="min-h-screen bg-[#FFF6E5] text-[#111] pb-28 lg:pb-10">
       <header className="sticky top-0 z-40 border-b-[2px] border-[#111] bg-[#FFF6E5]">
         <div className="mx-auto flex h-16 max-w-[1120px] items-center justify-between gap-4 px-4">
           <div className="flex items-center gap-6">
@@ -177,31 +234,53 @@ export function AppShell({
 
       <main className="mx-auto max-w-[1120px] px-4 py-8">{children}</main>
 
-      {/* Mobile Bottom Tab Bar */}
+      {/* Mobile Bottom Floating Dock */}
       <nav
         aria-label="Mobile app navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t-[2px] border-[#111] bg-[#FFF6E5] lg:hidden"
+        className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 mx-auto grid max-w-md grid-cols-4 gap-1 rounded-[22px] border-[2px] border-[#111] bg-white p-1.5 shadow-[4px_4px_0_#111] lg:hidden"
       >
-        {navItems.map((item) =>
-          item.kind === "share" ? (
-            <button
-              key={item.label}
-              type="button"
-              onClick={() => void handleShare()}
-              className="flex min-h-[56px] items-center justify-center text-xs font-bold text-[#111]"
-            >
-              {item.label}
-            </button>
-          ) : (
+        {navItems.map((item) => {
+          const active = isTabActive(item);
+          const baseClasses =
+            "flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-[16px] px-1 text-[11px] font-bold leading-none transition-colors active:translate-y-[1px]";
+
+          if (item.kind === "share") {
+            return (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => void handleShare()}
+                className={`${baseClasses} cursor-pointer text-[#111]/80 hover:bg-[#FFF6E5] hover:text-[#111]`}
+              >
+                {renderTabIcon(item.icon)}
+                <span>{item.label}</span>
+              </button>
+            );
+          }
+
+          return (
             <Link
               key={item.label}
               href={item.href}
-              className="flex min-h-[56px] items-center justify-center text-xs font-bold text-[#111]"
+              onClick={() => {
+                if (item.href.includes("#")) {
+                  setActiveHash(`#${item.href.split("#")[1]}`);
+                } else {
+                  setActiveHash("");
+                }
+              }}
+              aria-current={active ? "page" : undefined}
+              className={`${baseClasses} ${
+                active
+                  ? "border-[2px] border-[#111] bg-[#7BD389] text-[#111] shadow-[2px_2px_0_#111]"
+                  : "text-[#111]/80 hover:bg-[#FFF6E5] hover:text-[#111]"
+              }`}
             >
-              {item.label}
+              {renderTabIcon(item.icon)}
+              <span>{item.label}</span>
             </Link>
-          )
-        )}
+          );
+        })}
       </nav>
     </div>
   );

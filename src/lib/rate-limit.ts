@@ -1,7 +1,58 @@
+import crypto from "crypto";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import { checkRateLimit as memoryRateLimit } from "@/lib/security";
 import { isSecuritySoftMode } from "@/lib/env";
+import { hashIp } from "@/lib/logger";
+
+const SHARED_FALLBACK_IPS = new Set([
+  "",
+  "unknown",
+  "127.0.0.1",
+  "::1",
+  "::ffff:127.0.0.1",
+  "localhost",
+]);
+
+export interface ClientIpResolution {
+  ip: string | null;
+  rateLimitSubject: string;
+  isFallback: boolean;
+}
+
+/**
+ * Extracts the real visitor IP on Vercel (first entry of x-forwarded-for, then x-real-ip,
+ * then x-vercel-forwarded-for). Never falls back to a shared bucket like "unknown" or
+ * "127.0.0.1"; when no valid visitor IP is present, returns a unique per-request subject.
+ */
+export function resolveClientIp(headers: Headers): ClientIpResolution {
+  const candidates = [
+    headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "",
+    headers.get("x-real-ip")?.trim() ?? "",
+    headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ?? "",
+  ];
+
+  for (const candidate of candidates) {
+    if (candidate && !SHARED_FALLBACK_IPS.has(candidate.toLowerCase())) {
+      return {
+        ip: candidate,
+        rateLimitSubject: hashIp(candidate),
+        isFallback: false,
+      };
+    }
+  }
+
+  return {
+    ip: null,
+    rateLimitSubject: `anon_${crypto.randomUUID()}`,
+    isFallback: true,
+  };
+}
+
+export function formatRetryAfterMinutes(retryAfterSec: number): string {
+  const mins = Math.max(1, Math.ceil(retryAfterSec / 60));
+  return mins === 1 ? "1 minute" : `${mins} minutes`;
+}
 
 let redisClient: Redis | null = null;
 let warnedMissingRedis = false;

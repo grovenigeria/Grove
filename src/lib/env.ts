@@ -172,6 +172,21 @@ export function getMaxBoxesPerGift(): number {
   return Number.isFinite(raw) && raw >= 1 && raw <= 100 ? Math.floor(raw) : 50;
 }
 
+export function getGiftInitIpLimit(): number {
+  const raw = Number(process.env.GIFT_INIT_IP_MAX ?? "20");
+  return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 20;
+}
+
+export function getGiftInitIpTreeLimit(): number {
+  const raw = Number(process.env.GIFT_INIT_IP_TREE_MAX ?? "10");
+  return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 10;
+}
+
+export function getGiftInitWindowSec(): number {
+  const raw = Number(process.env.GIFT_INIT_WINDOW_SEC ?? "600");
+  return Number.isFinite(raw) && raw >= 60 ? Math.floor(raw) : 600;
+}
+
 export function getPayoutHoldHours(): number {
   const raw = Number(process.env.PAYOUT_HOLD_HOURS ?? "48");
   return Number.isFinite(raw) && raw >= 0 ? raw : 48;
