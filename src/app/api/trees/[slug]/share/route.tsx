@@ -70,11 +70,11 @@ export async function GET(
     stage.stageNumber
   );
 
-  const treeBoxW = formatKey === "og" ? 440 : formatKey === "square" ? 460 : 820;
+  const treeBoxW = formatKey === "og" ? 440 : formatKey === "square" ? 620 : 820;
   const treeBoxH = Math.round((treeBoxW * 5) / 4);
 
   const fontData = getFont();
-  const isVertical = formatKey === "story";
+  const isVertical = formatKey !== "og";
 
   return new ImageResponse(
     (
@@ -87,12 +87,7 @@ export async function GET(
           alignItems: "center",
           justifyContent: "space-between",
           backgroundColor: "#12372A",
-          padding:
-            formatKey === "story"
-              ? "84px 64px"
-              : formatKey === "square"
-                ? "64px"
-                : "56px 60px",
+          padding: formatKey === "story" ? "84px 64px" : "56px 60px",
           color: "#FFF6E5",
         }}
       >
@@ -103,7 +98,7 @@ export async function GET(
             flexDirection: "column",
             justifyContent: "center",
             gap: "20px",
-            width: isVertical ? "100%" : formatKey === "square" ? "440px" : "580px",
+            width: isVertical ? "100%" : "580px",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -173,7 +168,7 @@ export async function GET(
             const pos = placements.get(slot);
             if (!pos) return null;
             const ornSrc = ornUris[pos.ornamentNumber - 1];
-            const size = formatKey === "og" ? 45 : 60;
+            const size = formatKey === "og" ? 28 : 38;
             return (
               // eslint-disable-next-line @next/next/no-img-element
               <img

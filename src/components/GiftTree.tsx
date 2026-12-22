@@ -183,7 +183,7 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
             />
           ))}
 
-        {/* Main Realistic Stage Scene — plain eagerly loaded <img> visible by default */}
+        {/* Main Realistic Stage Scene with 1.2s crossfade + continuous 1.00..1.04 scale */}
         <motion.div
           animate={{ scale: treeScale }}
           transition={
@@ -192,19 +192,24 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
               : { type: "spring", stiffness: 120, damping: 18 }
           }
           style={{ transformOrigin: "50% 82%" }}
-          className="relative z-10 aspect-[4/5] h-full w-full"
+          className="relative z-10 h-full w-full"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={stage.artSrc}
-            alt={`${title} at ${stage.name} stage`}
-            width={1200}
-            height={1500}
-            loading="eager"
-            decoding="async"
-            fetchPriority="high"
-            className="block h-full w-full object-cover"
-          />
+          <AnimatePresence mode="sync">
+            <motion.img
+              key={stage.stageNumber}
+              src={stage.artSrc}
+              alt={`${title} at ${stage.name} stage`}
+              width={1200}
+              height={1500}
+              decoding="async"
+              fetchPriority="high"
+              initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={reducedMotion ? { opacity: 0 } : { opacity: 0 }}
+              transition={{ duration: reducedMotion ? 0.1 : 1.2, ease: "easeOut" }}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          </AnimatePresence>
 
           {/* Light Ambient Layer (soft round warm light glows + drifting leaves, no sparkles) */}
           {!reducedMotion && (
@@ -342,9 +347,9 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
                     <img
                       src={`/tree/ornaments/orn-${pos.ornamentNumber}.webp`}
                       alt=""
-                      width={70}
-                      height={70}
-                      className="h-14 w-14 object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-110 sm:h-[70px] sm:w-[70px]"
+                      width={44}
+                      height={44}
+                      className="h-9 w-9 object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-110 sm:h-11 sm:w-11"
                     />
                     {mode === "boxes" && (gift.quantity || 1) > 1 && (
                       <span className="absolute -right-1.5 -bottom-1 rounded-full border-[1.5px] border-[#111] bg-[#FFE27A] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#111] tabular-nums">
