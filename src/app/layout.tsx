@@ -9,7 +9,7 @@ import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import { CookieConsentBanner } from "@/components/CookieConsentBanner";
 import { ScrollToTopButton } from "@/components/ScrollToTopButton";
 import { PaymentConfigProvider } from "@/components/PaymentBadge";
-import { getPaymentProvider } from "@/lib/env";
+import { getPaymentProvider, isPaymentTestMode } from "@/lib/env";
 
 const caprasimo = Caprasimo({
   variable: "--font-display",
@@ -81,13 +81,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   const activePaymentProvider = getPaymentProvider();
+  const paymentTestMode = isPaymentTestMode();
   return (
     <html
       lang="en"
       className={`${caprasimo.variable} ${figtree.variable} ${gochiHand.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-[#FFF6E5] text-[#111]">
-        <PaymentConfigProvider provider={activePaymentProvider}>
+        <PaymentConfigProvider provider={activePaymentProvider} isTestMode={paymentTestMode}>
           <ToastProvider>
             <SmoothScrollController />
             <Suspense fallback={null}>

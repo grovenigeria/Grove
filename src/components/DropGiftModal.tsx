@@ -8,7 +8,7 @@ import { OrnamentSvg } from "./OrnamentSvg";
 import { GiftBoxSvg } from "./GiftBoxSvg";
 import { TurnstileWidget } from "./TurnstileWidget";
 import { triggerHaptic } from "@/lib/haptics";
-import { PaymentBadge } from "./PaymentBadge";
+import { PaymentBadge, usePaymentTestMode } from "./PaymentBadge";
 
 interface DropGiftModalProps {
   isOpen: boolean;
@@ -53,6 +53,7 @@ export function DropGiftModal({
   const [error, setError] = useState<string | null>(null);
   const [successGift, setSuccessGift] = useState<PublicGift | null>(null);
 
+  const isTestMode = usePaymentTestMode();
   const selectedTier = tiers.find((t) => t.id === selectedTierId) ?? tiers[0];
   const fixedBoxPriceKobo = 100000;
   const effectiveBoxPriceKobo = effectiveMode === "boxes" ? fixedBoxPriceKobo : boxPriceKobo;
@@ -233,6 +234,11 @@ export function DropGiftModal({
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+                {isTestMode && (
+                  <div className="rounded-[12px] border-[2px] border-[#111] bg-[#FFE27A] px-3.5 py-2 text-xs font-bold text-[#111]">
+                    TEST MODE — Payments use sandbox/test mode and no real money is charged.
+                  </div>
+                )}
                 {effectiveMode === "boxes" ? (
                   <div>
                     <div className="mb-2 flex items-center justify-between">

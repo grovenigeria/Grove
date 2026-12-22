@@ -4,11 +4,19 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { usePaymentProvider } from "@/components/PaymentBadge";
 import { formatNaira } from "@/lib/security";
 
 function MockCheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const provider = usePaymentProvider();
+  const providerLabel =
+    provider === "velvpay"
+      ? "Velv Pay "
+      : provider === "paystack"
+        ? "Paystack "
+        : "";
   const ref = searchParams.get("ref") || "";
   const slug = searchParams.get("slug") || "demo";
   const amount = Number(searchParams.get("amount") || 0);
@@ -57,7 +65,8 @@ function MockCheckoutContent() {
             Test Checkout
           </h1>
           <p className="mt-1 text-sm font-medium text-[#111]/75">
-            Simulating Paystack checkout for <strong>{title}</strong>
+            {`Simulating ${providerLabel}checkout for `}
+            <strong>{title}</strong>
           </p>
         </div>
 

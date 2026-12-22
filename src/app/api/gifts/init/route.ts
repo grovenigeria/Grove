@@ -6,7 +6,7 @@ import { sanitizeUserText, containsProfanity } from "@/lib/security";
 import { stripUrlsAndScamText } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
 import { verifyTurnstileToken } from "@/lib/turnstile";
-import { hashIp, logSecurityEvent } from "@/lib/logger";
+import { hashIp, logAuditEvent, logSecurityEvent } from "@/lib/logger";
 import {
   rateLimitSliding,
   checkCardTestingStatus,
@@ -319,10 +319,22 @@ export async function POST(req: NextRequest) {
         gift_id: gift.id,
         tree_id: tree.id,
         tree_slug: tree.slug,
+        giver_name: cleanName,
         quantity,
         unit_amount_kobo: unitAmountKobo,
         cover_fee: coverFee,
       },
+    });
+
+    await logAuditEvent({
+      actorId: null,
+      actorEmail: null,
+      actorRole: "system",
+      action: "gift_checkout_initialized",
+      targetType: "gift",
+      targetId: gift.id,
+      ip,
+      metadata: { provider: paymentClient.id, tree_id: tree.id, quantity },
     });
 
     return NextResponse.json({

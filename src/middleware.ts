@@ -25,6 +25,7 @@ function buildCsp(): string {
     "https://*.supabase.co",
     "wss://*.supabase.co",
     "https://api.paystack.co",
+    "https://api.velvpay.com",
     "https://challenges.cloudflare.com",
     "https://us.i.posthog.com",
     "https://eu.i.posthog.com",
@@ -40,10 +41,10 @@ function buildCsp(): string {
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https://*.supabase.co",
     `connect-src ${connectSrc}`,
-    "frame-src https://checkout.paystack.com https://challenges.cloudflare.com",
+    "frame-src https://checkout.paystack.com https://velvpay.com https://challenges.cloudflare.com",
     "frame-ancestors 'none'",
     "base-uri 'self'",
-    "form-action 'self' https://checkout.paystack.com",
+    "form-action 'self' https://checkout.paystack.com https://velvpay.com",
   ].join("; ");
 }
 

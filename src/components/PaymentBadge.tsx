@@ -3,24 +3,33 @@
 import { createContext, useContext, useState } from "react";
 import type { PaymentProviderId } from "@/lib/env";
 
-const PaymentProviderContext = createContext<PaymentProviderId>("mock");
+const PaymentProviderContext = createContext<{
+  provider: PaymentProviderId;
+  isTestMode: boolean;
+}>({ provider: "mock", isTestMode: true });
 
 export function PaymentConfigProvider({
   provider,
+  isTestMode = false,
   children,
 }: {
   provider: PaymentProviderId;
+  isTestMode?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <PaymentProviderContext.Provider value={provider}>
+    <PaymentProviderContext.Provider value={{ provider, isTestMode }}>
       {children}
     </PaymentProviderContext.Provider>
   );
 }
 
 export function usePaymentProvider(): PaymentProviderId {
-  return useContext(PaymentProviderContext);
+  return useContext(PaymentProviderContext).provider;
+}
+
+export function usePaymentTestMode(): boolean {
+  return useContext(PaymentProviderContext).isTestMode;
 }
 
 export function getPaymentBadgeContent(provider: PaymentProviderId): {

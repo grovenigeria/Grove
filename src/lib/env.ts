@@ -38,12 +38,40 @@ export function getPaymentProvider(): PaymentProviderId {
 
 /**
  * Display name for the active payment processor used in legal pages.
- * Never returns "Velv Pay" until the VelvPay integration is live.
+ * Matches the active PAYMENT_PROVIDER.
  */
 export function getPaymentProcessorDisplayName(): string {
   const provider = getPaymentProvider();
   if (provider === "paystack") return "Paystack";
+  if (provider === "velvpay") return "Velv Pay";
   return "our payment processor";
+}
+
+export function isPaymentTestMode(): boolean {
+  if (process.env.NODE_ENV !== "production") return true;
+  if (isMockPaymentsEnabled()) return true;
+  const provider = getPaymentProvider();
+  if (provider === "velvpay") {
+    const pub = process.env.VELVPAY_PUBLIC_KEY ?? "";
+    return pub.startsWith("PK_TEST_") || pub.toLowerCase().includes("test");
+  }
+  if (provider === "paystack") {
+    const sec = process.env.PAYSTACK_SECRET_KEY ?? "";
+    return sec.startsWith("sk_test_");
+  }
+  return false;
+}
+
+export function getVelvPayConfig() {
+  return {
+    baseUrl: (
+      process.env.VELVPAY_BASE_URL || "https://api.velvpay.com/api/v1/service"
+    ).replace(/\/$/, ""),
+    publicKey: process.env.VELVPAY_PUBLIC_KEY ?? "",
+    secretKey: process.env.VELVPAY_SECRET_KEY ?? "",
+    webhookSecret: process.env.VELVPAY_WEBHOOK_SECRET ?? "",
+    encryptionKey: process.env.VELVPAY_ENCRYPTION_KEY || process.env.VELVPAY_SECRET_KEY || "",
+  };
 }
 
 let envValidated = false;

@@ -39,15 +39,16 @@ describe("Payment provider selection & VelvPay skeleton", () => {
 
     process.env.PAYMENT_PROVIDER = "velvpay";
     expect(getPaymentProvider()).toBe("velvpay");
-    // Must not show "Velv Pay" prematurely
-    expect(getPaymentProcessorDisplayName()).toBe("our payment processor");
+    expect(getPaymentProcessorDisplayName()).toBe("Velv Pay");
 
     process.env.PAYMENT_PROVIDER = "stripe";
     expect(() => getPaymentProvider()).toThrow(/Invalid PAYMENT_PROVIDER/);
   });
 
-  it("throws 'VelvPay not configured' from all VelvPay skeleton methods", async () => {
+  it("throws when VelvPay credentials are missing", async () => {
     process.env.PAYMENT_PROVIDER = "velvpay";
+    delete process.env.VELVPAY_PUBLIC_KEY;
+    delete process.env.VELVPAY_SECRET_KEY;
     const client = getPaymentClient();
     expect(client.id).toBe("velvpay");
 
@@ -60,10 +61,10 @@ describe("Payment provider selection & VelvPay skeleton", () => {
         callbackUrl: "https://grove.gifts/test",
         metadata: {},
       })
-    ).rejects.toThrow("VelvPay not configured");
+    ).rejects.toThrow("VelvPay is not configured.");
 
     await expect(velvpayProvider.verifyTransaction("ref-1")).rejects.toThrow(
-      "VelvPay not configured"
+      "VelvPay is not configured."
     );
 
     await expect(
@@ -71,18 +72,19 @@ describe("Payment provider selection & VelvPay skeleton", () => {
         bankCode: "058",
         accountNumber: "0123456789",
       })
-    ).rejects.toThrow("VelvPay not configured");
+    ).rejects.toThrow("VelvPay is not configured.");
   });
 
-  it("rejects all requests to /api/webhooks/velvpay until implemented", async () => {
+  it("returns 500 from /api/webhooks/velvpay when webhook secret is missing", async () => {
+    delete process.env.VELVPAY_WEBHOOK_SECRET;
     const req = new NextRequest("http://localhost:3000/api/webhooks/velvpay", {
       method: "POST",
       body: JSON.stringify({ event: "charge.success" }),
     });
     const res = await velvpayWebhookPost(req);
-    expect(res.status).toBe(501);
+    expect(res.status).toBe(500);
     const json = await res.json();
-    expect(json.error).toBe("VelvPay webhook not configured");
+    expect(json.error).toBe("VelvPay webhook secret not configured");
   });
 
   it("shows Velv Pay badge only when PAYMENT_PROVIDER=velvpay and neutral text otherwise", () => {

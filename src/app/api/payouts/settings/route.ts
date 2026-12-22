@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isMockPaymentsEnabled, getPayoutHoldHours } from "@/lib/env";
+import { getPaymentClient } from "@/lib/payments";
 import { verifySameOrigin } from "@/lib/csrf";
 import { rateLimitSliding } from "@/lib/rate-limit";
 import { logAuditEvent } from "@/lib/logger";
@@ -99,25 +100,19 @@ export async function POST(req: NextRequest) {
   const { bankCode, bankName, accountNumber } = parsed.data;
   let resolvedAccountName = "Verified Account Holder";
 
-  const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
-  if (!isMockPaymentsEnabled() && paystackSecret) {
-    const res = await fetch(
-      `https://api.paystack.co/bank/resolve?account_number=${encodeURIComponent(
-        accountNumber
-      )}&bank_code=${encodeURIComponent(bankCode)}`,
-      {
-        headers: { Authorization: `Bearer ${paystackSecret}` },
-        cache: "no-store",
-      }
-    );
-    const json = await res.json();
-    if (!res.ok || !json.status || !json.data?.account_name) {
-      return NextResponse.json(
-        { error: json.message || "Could not verify that bank account." },
-        { status: 400 }
-      );
+  if (!isMockPaymentsEnabled()) {
+    try {
+      const paymentClient = getPaymentClient();
+      const resolved = await paymentClient.resolveBankAccount({
+        bankCode,
+        accountNumber,
+      });
+      resolvedAccountName = resolved.accountName;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not verify that bank account.";
+      return NextResponse.json({ error: message }, { status: 400 });
     }
-    resolvedAccountName = String(json.data.account_name);
   }
 
   const admin = createAdminClient();
