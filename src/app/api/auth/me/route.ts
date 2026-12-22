@@ -2,10 +2,17 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getVerifiedAdmin } from "@/lib/admin-auth";
 
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, max-age=0",
+};
+
 export async function GET() {
   const supabase = await createServerSupabaseClient();
   if (!supabase) {
-    return NextResponse.json({ authenticated: false, isAdmin: false });
+    return NextResponse.json(
+      { authenticated: false, isAdmin: false },
+      { headers: NO_STORE_HEADERS }
+    );
   }
 
   const {
@@ -13,17 +20,26 @@ export async function GET() {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return NextResponse.json({ authenticated: false, isAdmin: false });
+    return NextResponse.json(
+      { authenticated: false, isAdmin: false },
+      { headers: NO_STORE_HEADERS }
+    );
   }
 
   const admin = await getVerifiedAdmin();
   if (!admin) {
-    return NextResponse.json({ authenticated: true, isAdmin: false });
+    return NextResponse.json(
+      { authenticated: true, isAdmin: false },
+      { headers: NO_STORE_HEADERS }
+    );
   }
 
-  return NextResponse.json({
-    authenticated: true,
-    isAdmin: true,
-    adminHref: "/admin",
-  });
+  return NextResponse.json(
+    {
+      authenticated: true,
+      isAdmin: true,
+      adminHref: "/admin",
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }

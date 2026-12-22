@@ -21,16 +21,22 @@ vi.mock("@/lib/supabase/server", () => ({
   })),
 }));
 
+const mockAdminMaybeSingle = vi.fn<
+  () => Promise<{ data: { role: string; is_banned: boolean } | null; error: unknown }>
+>(() => Promise.resolve({ data: null, error: null }));
+
 const mockAdminFrom = vi.fn(() => {
   const chain: Record<string, unknown> = {};
   chain.select = () => chain;
   chain.is = () => chain;
   chain.eq = () => chain;
+  chain.ilike = () => chain;
   chain.gte = () => chain;
+  chain.lt = () => chain;
   chain.order = () => chain;
   chain.limit = () => Promise.resolve({ data: [], error: null });
   chain.insert = () => Promise.resolve({ data: null, error: null });
-  chain.maybeSingle = () => Promise.resolve({ data: null, error: null });
+  chain.maybeSingle = mockAdminMaybeSingle;
   return chain;
 });
 
@@ -127,6 +133,37 @@ describe("Admin visibility & access control", () => {
 
     const res = await adminGet(new NextRequest("http://localhost:3000/api/admin"));
     expect(res.status).toBe(200);
+
+    const meRes = await meGet();
+    expect(meRes.headers.get("cache-control")).toContain("no-store");
+    const me = await meRes.json();
+    expect(me.isAdmin).toBe(true);
+    expect(me.adminHref).toBe("/admin");
+  });
+
+  it("falls back to service-role profiles lookup by verified id/email when user RLS blocks profiles", async () => {
+    mockGetUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "u-grove-admin",
+          email: "grovenigeria@gmail.com",
+          email_confirmed_at: "2026-12-01T00:00:00Z",
+          last_sign_in_at: new Date().toISOString(),
+        },
+      },
+    });
+    mockMaybeSingle.mockResolvedValue({
+      data: null,
+      error: { code: "42501", message: "permission denied for table profiles" },
+    });
+    mockAdminMaybeSingle.mockResolvedValue({
+      data: { role: "admin", is_banned: false },
+      error: null,
+    });
+
+    const ctx = await getVerifiedAdmin();
+    expect(ctx?.email).toBe("grovenigeria@gmail.com");
+    expect(ctx?.role).toBe("admin");
 
     const me = await (await meGet()).json();
     expect(me.isAdmin).toBe(true);

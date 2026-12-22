@@ -1,156 +1,230 @@
 "use client";
 
-import { useState } from "react";
-import { useAdminData, exportCsv } from "@/components/admin/AdminShell";
+import { useMemo, useState } from "react";
+import { useAdminData, type AdminDataset } from "@/components/admin/AdminShell";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { formatNaira } from "@/lib/security";
+
+type PayoutRow = AdminDataset["payouts"][number];
 
 export default function AdminPayoutsPage() {
   const { data, runAction } = useAdminData();
+  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "paid" | "rejected">("all");
   const [revealed, setRevealed] = useState<Record<string, string>>({});
-  const [transferRef, setTransferRef] = useState<Record<string, string>>({});
-  const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
+  const [actionModal, setActionModal] = useState<
+    | { mode: "pay"; payout: PayoutRow }
+    | { mode: "reject"; payout: PayoutRow }
+    | null
+  >(null);
+  const [inputVal, setInputVal] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  if (!data) return null;
+  const filtered = useMemo(() => {
+    if (!data) return [];
+    if (statusFilter === "all") return data.payouts;
+    return data.payouts.filter((p) => p.status === statusFilter);
+  }, [data, statusFilter]);
 
-  const totalPendingKobo = data.payouts
-    .filter((p) => p.status === "pending")
-    .reduce((s, p) => s + Number(p.amount_kobo || 0), 0);
-
-  async function handleReveal(payoutId: string) {
+  async function revealBank(payoutId: string) {
     const res = await runAction({ action: "reveal_payout_bank", payoutId });
-    const acct = (res?.payout as { account_number?: string } | undefined)?.account_number;
-    if (acct) {
-      setRevealed((prev) => ({ ...prev, [payoutId]: acct }));
+    const p = res?.payout as { account_number?: string } | undefined;
+    if (p?.account_number) {
+      setRevealed((prev) => ({ ...prev, [payoutId]: p.account_number! }));
     }
   }
 
+  async function handleConfirmModal() {
+    if (!actionModal || inputVal.trim().length < 3) return;
+    setBusy(true);
+    if (actionModal.mode === "pay") {
+      await runAction({
+        action: "mark_payout_paid",
+        payoutId: actionModal.payout.id,
+        transferRef: inputVal.trim(),
+      });
+    } else {
+      await runAction({
+        action: "mark_payout_rejected",
+        payoutId: actionModal.payout.id,
+        reason: inputVal.trim(),
+      });
+    }
+    setBusy(false);
+    setActionModal(null);
+    setInputVal("");
+  }
+
+  if (!data) return null;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl text-[#12372A]">Payouts Queue</h1>
-          <p className="text-sm font-semibold text-[#111]/70">
-            Total pending owed: <span className="tabular-nums">{formatNaira(totalPendingKobo)}</span>
+          <p className="text-xs font-medium text-[#111]/65">
+            Bank details are masked by default. Revealing, approving, or rejecting requires
+            recent re-auth (15m) and is logged to the audit log.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            exportCsv(
-              "grove-payouts.csv",
-              data.payouts.map((p) => ({
-                id: p.id,
-                amountNaira: p.amount_kobo / 100,
-                bank: p.bank_name,
-                accountMasked: p.account_number_masked,
-                status: p.status,
-                createdAt: p.created_at,
-              }))
-            )
-          }
-          className="rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-xs font-bold shadow-[3px_3px_0_#111]"
-        >
-          Export CSV
-        </button>
+
+        <div className="inline-flex rounded-[12px] border-[2px] border-[#111] bg-white p-0.5">
+          {(["all", "pending", "paid", "rejected"] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`rounded-[8px] px-2.5 py-1 text-xs font-bold capitalize cursor-pointer ${
+                statusFilter === st ? "bg-[#FFE27A] text-[#111]" : "text-[#111]/70"
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="space-y-4">
-        {data.payouts.map((p) => (
-          <div
-            key={p.id}
-            className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-5 shadow-[4px_4px_0_#111]"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div className="font-display text-2xl text-[#12372A] tabular-nums">
-                  {formatNaira(p.amount_kobo)}
-                </div>
-                <div className="mt-1 text-sm font-semibold">
-                  {p.bank_name} ·{" "}
-                  <span className="tabular-nums">
-                    {revealed[p.id] ?? p.account_number_masked}
-                  </span>{" "}
-                  · {p.account_name}
-                </div>
-                {!revealed[p.id] && (
-                  <button
-                    type="button"
-                    onClick={() => handleReveal(p.id)}
-                    className="mt-1 text-xs font-bold text-[#FF6B35] underline"
-                  >
-                    Reveal full account number (logged)
-                  </button>
-                )}
-              </div>
-              <span
-                className={`rounded-full border-[2px] border-[#111] px-3 py-1 text-xs font-bold uppercase ${
-                  p.status === "paid"
-                    ? "bg-[#7BD389]"
-                    : p.status === "rejected"
-                      ? "bg-[#E8B4A0]"
-                      : "bg-[#FFE27A]"
-                }`}
-              >
-                {p.status}
-              </span>
-            </div>
-
-            {p.status === "pending" && (
-              <div className="mt-4 grid gap-3 border-t border-[#111]/10 pt-4 sm:grid-cols-2">
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="Transfer ref (e.g. PSK-123)"
-                    value={transferRef[p.id] ?? ""}
-                    onChange={(e) =>
-                      setTransferRef((prev) => ({ ...prev, [p.id]: e.target.value }))
-                    }
-                    className="nb-input flex-1 px-3 py-1.5 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      runAction({
-                        action: "mark_payout_paid",
-                        payoutId: p.id,
-                        transferRef: transferRef[p.id] || `MANUAL_${Date.now()}`,
-                      })
-                    }
-                    className="rounded-[10px] border-[2px] border-[#111] bg-[#7BD389] px-3 py-1.5 text-xs font-bold"
-                  >
-                    Mark Paid
-                  </button>
+      {filtered.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center text-sm font-medium text-[#111]/60">
+            No payouts in this status.
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((p) => (
+            <Card key={p.id}>
+              <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-display text-2xl text-[#12372A] tabular-nums">
+                      {formatNaira(p.amount_kobo)}
+                    </span>
+                    <Badge
+                      variant={
+                        p.status === "paid"
+                          ? "success"
+                          : p.status === "pending"
+                            ? "warning"
+                            : "danger"
+                      }
+                    >
+                      {p.status}
+                    </Badge>
+                  </div>
+                  <div className="text-xs font-bold text-[#111]/80">
+                    {p.bank_name} ·{" "}
+                    <span className="tabular-nums">
+                      {revealed[p.id] ?? p.account_number_masked}
+                    </span>{" "}
+                    · {p.account_name}
+                  </div>
+                  <div className="text-xs text-[#111]/60">
+                    Requested {new Date(p.created_at).toLocaleString()}
+                    {p.transfer_ref ? ` · Ref: ${p.transfer_ref}` : ""}
+                    {p.rejection_reason ? ` · Reason: ${p.rejection_reason}` : ""}
+                  </div>
                 </div>
 
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="Rejection reason"
-                    value={rejectReason[p.id] ?? ""}
-                    onChange={(e) =>
-                      setRejectReason((prev) => ({ ...prev, [p.id]: e.target.value }))
-                    }
-                    className="nb-input flex-1 px-3 py-1.5 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      runAction({
-                        action: "mark_payout_rejected",
-                        payoutId: p.id,
-                        reason: rejectReason[p.id] || "Account verification failed",
-                      })
-                    }
-                    className="rounded-[10px] border-[2px] border-[#111] bg-[#FF6B35] px-3 py-1.5 text-xs font-bold"
-                  >
-                    Reject
-                  </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!revealed[p.id] && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void revealBank(p.id)}
+                    >
+                      Reveal account
+                    </Button>
+                  )}
+
+                  {p.status === "pending" && (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setActionModal({ mode: "pay", payout: p });
+                          setInputVal("");
+                        }}
+                      >
+                        Approve & Mark Paid
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        onClick={() => {
+                          setActionModal({ mode: "reject", payout: p });
+                          setInputVal("");
+                        }}
+                      >
+                        Reject
+                      </Button>
+                    </>
+                  )}
                 </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={Boolean(actionModal)} onOpenChange={(o) => !o && setActionModal(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {actionModal?.mode === "pay" ? "Mark Payout Paid" : "Reject Payout Request"}
+            </DialogTitle>
+            <DialogDescription>
+              {actionModal?.mode === "pay"
+                ? "Enter the bank transfer reference. The owner will be notified by email."
+                : "Enter a rejection reason. The owner's available balance will be restored."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-3 space-y-3">
+            {actionModal && (
+              <div className="rounded-[12px] border-[1.5px] border-[#111] bg-[#FFF6E5] p-3 text-xs font-bold">
+                {formatNaira(actionModal.payout.amount_kobo)} →{" "}
+                {actionModal.payout.bank_name} ({actionModal.payout.account_name})
               </div>
             )}
+            <Input
+              value={inputVal}
+              onChange={(e) => setInputVal(e.target.value)}
+              placeholder={
+                actionModal?.mode === "pay"
+                  ? "Transfer reference (min 3 chars)..."
+                  : "Rejection reason (min 3 chars)..."
+              }
+            />
           </div>
-        ))}
-      </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setActionModal(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant={actionModal?.mode === "pay" ? "secondary" : "destructive"}
+              disabled={inputVal.trim().length < 3 || busy}
+              onClick={() => void handleConfirmModal()}
+            >
+              Confirm
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

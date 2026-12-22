@@ -5,6 +5,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getVerifiedAdmin } from "@/lib/admin-auth";
 import { formatNaira } from "@/lib/security";
 
 async function DashboardContent() {
@@ -37,6 +38,8 @@ async function DashboardContent() {
   if (!user) {
     redirect("/login");
   }
+
+  const verifiedAdmin = await getVerifiedAdmin();
 
   const { data: trees } = await admin
     .from("trees")
@@ -76,12 +79,22 @@ async function DashboardContent() {
               Your Gift Trees
             </h1>
           </div>
-          <Link
-            href="/new"
-            className="nb-btn inline-flex min-h-[52px] items-center justify-center rounded-[12px] bg-[#FF6B35] px-5 font-bold text-base font-extrabold text-[#111]"
-          >
-            Plant a tree
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            {verifiedAdmin && (
+              <Link
+                href="/admin"
+                className="nb-btn inline-flex min-h-[52px] items-center justify-center rounded-[12px] bg-[#FFE27A] px-5 text-base font-bold text-[#111]"
+              >
+                Admin
+              </Link>
+            )}
+            <Link
+              href="/new"
+              className="nb-btn inline-flex min-h-[52px] items-center justify-center rounded-[12px] bg-[#FF6B35] px-5 text-base font-bold text-[#111]"
+            >
+              Plant a tree
+            </Link>
+          </div>
         </div>
 
         {!trees || trees.length === 0 ? (

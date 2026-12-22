@@ -79,10 +79,17 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       syncAccountMenu(session?.user?.email ?? null);
     });
+    const handleFocus = () => {
+      supabase.auth.getUser().then(({ data }) => {
+        syncAccountMenu(data.user?.email ?? null);
+      });
+    };
+    window.addEventListener("focus", handleFocus);
     return () => {
       sub.subscription.unsubscribe();
+      window.removeEventListener("focus", handleFocus);
     };
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     let ticking = false;

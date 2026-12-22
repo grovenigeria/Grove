@@ -1,130 +1,281 @@
 "use client";
 
+import { useMemo } from "react";
 import { useAdminData } from "@/components/admin/AdminShell";
-import { formatNaira } from "@/lib/security";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 
 export default function AdminRiskPage() {
   const { data, runAction } = useAdminData();
 
-  if (!data) return null;
+  const summary = useMemo(() => {
+    if (!data) return null;
+    const failedLogins = data.securityEvents.filter((e) =>
+      e.event_type.includes("login") || e.event_type.includes("auth")
+    );
+    const rateLimits = data.securityEvents.filter((e) =>
+      e.event_type.includes("rate_limit")
+    );
+    const turnstileFails = data.securityEvents.filter((e) =>
+      e.event_type.includes("turnstile")
+    );
+    const suspiciousPayments = data.securityEvents.filter(
+      (e) =>
+        e.event_type.includes("webhook") ||
+        e.event_type.includes("payment") ||
+        e.event_type.includes("card")
+    );
+    const bannedUsers = data.users.filter((u) => u.is_banned);
+    return {
+      failedLogins,
+      rateLimits,
+      turnstileFails,
+      suspiciousPayments,
+      bannedUsers,
+    };
+  }, [data]);
+
+  if (!data || !summary) return null;
 
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-3xl text-[#12372A]">Risk & Security</h1>
+      <div>
+        <h1 className="font-display text-3xl text-[#12372A]">Risk & Security</h1>
+        <p className="text-xs font-medium text-[#111]/65">
+          Failed auth attempts, rate limits, Turnstile blocks, reconciliation, reports, bans,
+          and audit trail.
+        </p>
+      </div>
+
+      {/* Security Summary KPIs */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Card>
+          <CardContent className="p-4">
+            <div className="text-xs font-bold uppercase text-[#111]/60">Failed Logins</div>
+            <div className="mt-1 font-display text-3xl text-[#12372A] tabular-nums">
+              {summary.failedLogins.length}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="text-xs font-bold uppercase text-[#111]/60">Rate-Limit Hits</div>
+            <div className="mt-1 font-display text-3xl text-[#FF6B35] tabular-nums">
+              {summary.rateLimits.length}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="text-xs font-bold uppercase text-[#111]/60">Turnstile Fails</div>
+            <div className="mt-1 font-display text-3xl text-[#12372A] tabular-nums">
+              {summary.turnstileFails.length}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="text-xs font-bold uppercase text-[#111]/60">
+              Suspicious Payments
+            </div>
+            <div className="mt-1 font-display text-3xl text-[#D9381E] tabular-nums">
+              {summary.suspiciousPayments.length + data.reconciliationIssues.length}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
 
       {/* Reports Queue */}
-      <section className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-5 shadow-[4px_4px_0_#111]">
-        <h2 className="font-display text-xl text-[#12372A]">
-          Reports Queue ({data.reports.length})
-        </h2>
-        <div className="mt-3 space-y-2.5">
+      <Card>
+        <CardHeader>
+          <CardTitle>Reports Queue ({data.reports.length})</CardTitle>
+          <CardDescription>User-submitted reports on public trees</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2.5">
           {data.reports.length === 0 ? (
-            <p className="text-sm text-[#111]/60">No tree reports submitted.</p>
+            <p className="py-4 text-center text-xs font-medium text-[#111]/60">
+              No reports in queue.
+            </p>
           ) : (
             data.reports.map((r) => (
               <div
                 key={r.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#111]/15 bg-[#FFF6E5] p-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-[1.5px] border-[#111] bg-[#FFF6E5] p-3.5"
               >
                 <div>
-                  <span className="font-bold">{r.trees?.title ?? "Tree"}</span> ·{" "}
-                  <span className="uppercase text-xs font-bold text-[#FF6B35]">{r.reason}</span>
-                  {r.details && <p className="mt-0.5 text-xs text-[#111]/75">{r.details}</p>}
+                  <div className="text-sm font-bold">
+                    {r.trees?.title ?? "Tree"} · {r.reason}
+                  </div>
+                  {r.details && <div className="text-xs text-[#111]/75">{r.details}</div>}
+                  <div className="mt-1">
+                    <Badge variant={r.status === "open" ? "warning" : "success"}>
+                      {r.status}
+                    </Badge>
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      runAction({ action: "resolve_report", reportId: r.id, status: "resolved" })
-                    }
-                    className="rounded-[10px] border-[2px] border-[#111] bg-[#7BD389] px-3 py-1 text-xs font-bold"
-                  >
-                    Resolve
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      runAction({ action: "resolve_report", reportId: r.id, status: "dismissed" })
-                    }
-                    className="rounded-[10px] border-[2px] border-[#111] bg-white px-3 py-1 text-xs font-bold"
-                  >
-                    Dismiss
-                  </button>
-                </div>
+                {r.status === "open" && (
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        void runAction({
+                          action: "resolve_report",
+                          reportId: r.id,
+                          status: "resolved",
+                        })
+                      }
+                    >
+                      Resolve
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void runAction({
+                          action: "resolve_report",
+                          reportId: r.id,
+                          status: "dismissed",
+                        })
+                      }
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
+                )}
               </div>
             ))
           )}
-        </div>
-      </section>
+        </CardContent>
+      </Card>
 
-      {/* Reconciliation Issues */}
-      <section className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-5 shadow-[4px_4px_0_#111]">
-        <h2 className="font-display text-xl text-[#12372A]">
-          Reconciliation Issues ({data.reconciliationIssues.length})
-        </h2>
-        <div className="mt-3 space-y-2">
-          {data.reconciliationIssues.length === 0 ? (
-            <p className="text-sm text-[#111]/60">All confirmed gifts match Paystack.</p>
-          ) : (
-            data.reconciliationIssues.map((issue) => (
-              <div
-                key={issue.id}
-                className="flex flex-wrap items-center justify-between rounded-[12px] bg-[#FF6B35]/15 px-3 py-2 text-xs font-bold"
-              >
-                <span>
-                  {issue.payment_ref} · {issue.issue_type}
-                </span>
-                <span className="tabular-nums">
-                  Expected {formatNaira(issue.expected_kobo)} / Actual{" "}
-                  {formatNaira(issue.actual_kobo)}
-                </span>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
-
-      {/* Security Events & Webhook Logs */}
+      {/* Reconciliation & Banned List */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-5 shadow-[4px_4px_0_#111]">
-          <h2 className="font-display text-xl text-[#12372A]">Security Events</h2>
-          <div className="mt-3 space-y-2 max-h-80 overflow-y-auto">
-            {data.securityEvents.map((ev) => (
-              <div
-                key={ev.id}
-                className="rounded-[12px] border border-[#111]/15 px-3 py-2 text-xs"
-              >
-                <div className="flex justify-between font-bold">
-                  <span>{ev.event_type}</span>
-                  <span className="uppercase text-[#FF6B35]">{ev.severity}</span>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              Reconciliation Issues ({data.reconciliationIssues.length})
+            </CardTitle>
+            <CardDescription>Payment gateway vs ledger mismatches</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {data.reconciliationIssues.length === 0 ? (
+              <p className="py-4 text-center text-xs font-medium text-[#111]/60">
+                All confirmed gifts match the payment provider.
+              </p>
+            ) : (
+              data.reconciliationIssues.map((issue) => (
+                <div
+                  key={issue.id}
+                  className="flex flex-wrap items-center justify-between rounded-[12px] border border-[#111]/20 bg-[#FF6B35]/15 px-3 py-2 text-xs font-bold"
+                >
+                  <span>
+                    {issue.payment_ref} · {issue.issue_type}
+                  </span>
+                  <span>{issue.detail}</span>
                 </div>
-                <div className="mt-0.5 text-[#111]/70">
-                  {ev.path} · {ev.detail}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+              ))
+            )}
+          </CardContent>
+        </Card>
 
-        <section className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-5 shadow-[4px_4px_0_#111]">
-          <h2 className="font-display text-xl text-[#12372A]">Webhook Delivery Log</h2>
-          <div className="mt-3 space-y-2 max-h-80 overflow-y-auto">
-            {data.webhookLogs.map((w) => (
-              <div
-                key={w.id}
-                className="flex items-center justify-between rounded-[12px] border border-[#111]/15 px-3 py-2 text-xs"
-              >
-                <div>
-                  <span className="font-bold">{w.event_type}</span>{" "}
-                  <span className="opacity-65">{w.payment_ref ?? ""}</span>
+        <Card>
+          <CardHeader>
+            <CardTitle>Banned Accounts ({summary.bannedUsers.length})</CardTitle>
+            <CardDescription>Users blocked from creating trees or payouts</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {summary.bannedUsers.length === 0 ? (
+              <p className="py-4 text-center text-xs font-medium text-[#111]/60">
+                No banned accounts.
+              </p>
+            ) : (
+              summary.bannedUsers.map((u) => (
+                <div
+                  key={u.id}
+                  className="flex items-center justify-between rounded-[12px] border border-[#111]/20 bg-[#FFF6E5] px-3 py-2 text-xs font-bold"
+                >
+                  <span>{u.email}</span>
+                  <Badge variant="danger">Banned</Badge>
                 </div>
-                <span className="rounded-full border border-[#111] bg-[#FFF6E5] px-2 py-0.5 font-bold">
-                  {w.status}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Security Events & Audit Log */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Security Events ({data.securityEvents.length})</CardTitle>
+            <CardDescription>Recent auth, rate-limit, and webhook alerts</CardDescription>
+          </CardHeader>
+          <CardContent className="max-h-80 space-y-1.5 overflow-y-auto">
+            {data.securityEvents.length === 0 ? (
+              <p className="py-4 text-center text-xs font-medium text-[#111]/60">
+                No security events recorded.
+              </p>
+            ) : (
+              data.securityEvents.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="flex items-center justify-between rounded-[10px] border border-[#111]/15 px-3 py-2 text-xs"
+                >
+                  <div>
+                    <Badge
+                      variant={
+                        ev.severity === "high" || ev.severity === "critical"
+                          ? "danger"
+                          : "warning"
+                      }
+                      className="mr-2"
+                    >
+                      {ev.severity}
+                    </Badge>
+                    <span className="font-bold">{ev.event_type}</span>
+                    {ev.path ? <span className="ml-1 opacity-65">({ev.path})</span> : null}
+                  </div>
+                  <span className="opacity-60 tabular-nums">
+                    {new Date(ev.created_at).toLocaleTimeString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Audit Log ({data.auditLogs.length})</CardTitle>
+            <CardDescription>Immutable admin action trail</CardDescription>
+          </CardHeader>
+          <CardContent className="max-h-80 space-y-1.5 overflow-y-auto">
+            {data.auditLogs.length === 0 ? (
+              <p className="py-4 text-center text-xs font-medium text-[#111]/60">
+                No audit entries yet.
+              </p>
+            ) : (
+              data.auditLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#111]/15 px-3 py-2 text-xs"
+                >
+                  <div>
+                    <span className="font-bold">{log.action}</span> ·{" "}
+                    <span>{log.actor_email ?? "system"}</span>
+                  </div>
+                  <span className="opacity-65 tabular-nums">
+                    {new Date(log.created_at).toLocaleString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

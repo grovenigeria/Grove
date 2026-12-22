@@ -1,150 +1,425 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
-import { useAdminData, exportCsv } from "@/components/admin/AdminShell";
+import { useMemo, useState } from "react";
+import type { ColumnDef } from "@tanstack/react-table";
+import { useAdminData, type AdminDataset } from "@/components/admin/AdminShell";
+import { DataTable } from "@/components/ui/data-table";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  SheetContent,
+} from "@/components/ui/dialog";
+import { formatNaira } from "@/lib/security";
+
+type TreeRow = AdminDataset["trees"][number];
+type UserRow = AdminDataset["users"][number];
+
+type ModerationTarget =
+  | { kind: "tree"; row: TreeRow; nextFrozen: boolean }
+  | { kind: "user"; row: UserRow; nextBanned: boolean };
 
 export default function AdminUsersPage() {
   const { data, runAction } = useAdminData();
-  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<"trees" | "users">("trees");
+  const [drawerTree, setDrawerTree] = useState<TreeRow | null>(null);
+  const [drawerUser, setDrawerUser] = useState<UserRow | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<ModerationTarget | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const treeHistory = useMemo(() => {
+    if (!data || !drawerTree) return { gifts: [], reports: [] };
+    return {
+      gifts: data.gifts.filter((g) => g.tree_id === drawerTree.id).slice(0, 10),
+      reports: data.reports.filter((r) => r.tree_id === drawerTree.id),
+    };
+  }, [data, drawerTree]);
+
+  const userHistory = useMemo(() => {
+    if (!data || !drawerUser) return { payouts: [] };
+    return {
+      payouts: data.payouts.filter((p) => p.owner_id === drawerUser.id).slice(0, 10),
+    };
+  }, [data, drawerUser]);
+
+  async function handleConfirmModeration() {
+    if (!confirmTarget || reason.trim().length < 3) return;
+    setBusy(true);
+    if (confirmTarget.kind === "tree") {
+      await runAction({
+        action: "toggle_tree_frozen",
+        treeId: confirmTarget.row.id,
+        isFrozen: confirmTarget.nextFrozen,
+        reason: reason.trim(),
+      });
+    } else {
+      await runAction({
+        action: "toggle_user_banned",
+        targetUserId: confirmTarget.row.id,
+        isBanned: confirmTarget.nextBanned,
+        reason: reason.trim(),
+      });
+    }
+    setBusy(false);
+    setConfirmTarget(null);
+    setReason("");
+  }
+
+  const treeColumns: ColumnDef<TreeRow>[] = [
+    {
+      accessorKey: "title",
+      header: "Tree",
+      cell: ({ row }) => (
+        <button
+          type="button"
+          onClick={() => setDrawerTree(row.original)}
+          className="text-left font-bold underline hover:text-[#12372A] cursor-pointer"
+        >
+          {row.original.title}
+        </button>
+      ),
+    },
+    {
+      accessorKey: "slug",
+      header: "Link",
+      cell: ({ row }) => (
+        <span className="text-xs font-semibold text-[#111]/75">
+          grove.ng/{row.original.slug}
+        </span>
+      ),
+    },
+    {
+      id: "owner",
+      header: "Owner",
+      accessorFn: (r) => r.users?.email ?? "",
+      cell: ({ row }) => (
+        <span className="text-xs">{row.original.users?.email ?? "—"}</span>
+      ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: ({ row }) => {
+        const t = row.original;
+        if (t.is_frozen) return <Badge variant="danger">Frozen</Badge>;
+        if (!t.is_active) return <Badge variant="warning">Inactive</Badge>;
+        return <Badge variant="success">Active</Badge>;
+      },
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const t = row.original;
+        return (
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setDrawerTree(t)}
+            >
+              Details
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={t.is_frozen ? "secondary" : "destructive"}
+              onClick={() => {
+                setConfirmTarget({ kind: "tree", row: t, nextFrozen: !t.is_frozen });
+                setReason("");
+              }}
+            >
+              {t.is_frozen ? "Restore" : "Freeze"}
+            </Button>
+          </div>
+        );
+      },
+    },
+  ];
+
+  const userColumns: ColumnDef<UserRow>[] = [
+    {
+      accessorKey: "email",
+      header: "Email",
+      cell: ({ row }) => (
+        <button
+          type="button"
+          onClick={() => setDrawerUser(row.original)}
+          className="text-left font-bold underline hover:text-[#12372A] cursor-pointer"
+        >
+          {row.original.email}
+        </button>
+      ),
+    },
+    {
+      accessorKey: "display_name",
+      header: "Name",
+      cell: ({ row }) => <span>{row.original.display_name || "—"}</span>,
+    },
+    {
+      accessorKey: "bank_name",
+      header: "Bank",
+      cell: ({ row }) => <span>{row.original.bank_name || "—"}</span>,
+    },
+    {
+      accessorKey: "is_banned",
+      header: "Status",
+      cell: ({ row }) =>
+        row.original.is_banned ? (
+          <Badge variant="danger">Banned</Badge>
+        ) : (
+          <Badge variant="success">Active</Badge>
+        ),
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const u = row.original;
+        return (
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setDrawerUser(u)}
+            >
+              Details
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={u.is_banned ? "secondary" : "destructive"}
+              onClick={() => {
+                setConfirmTarget({ kind: "user", row: u, nextBanned: !u.is_banned });
+                setReason("");
+              }}
+            >
+              {u.is_banned ? "Restore" : "Ban"}
+            </Button>
+          </div>
+        );
+      },
+    },
+  ];
 
   if (!data) return null;
 
-  const q = query.trim().toLowerCase();
-  const filteredTrees = data.trees.filter(
-    (t) =>
-      !q ||
-      t.title.toLowerCase().includes(q) ||
-      t.slug.toLowerCase().includes(q) ||
-      (t.users?.email ?? "").toLowerCase().includes(q)
-  );
-
-  const filteredUsers = data.users.filter(
-    (u) =>
-      !q ||
-      u.email.toLowerCase().includes(q) ||
-      (u.display_name ?? "").toLowerCase().includes(q)
-  );
-
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-3xl text-[#12372A]">Users & Trees</h1>
-        <div className="flex gap-2">
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search slug, title, or email..."
-            className="nb-input px-3 py-1.5 text-sm"
-          />
+        <div>
+          <h1 className="font-display text-3xl text-[#12372A]">Users & Trees</h1>
+          <p className="text-xs font-medium text-[#111]/65">
+            Inspect account history, freeze trees, or ban/restore accounts.
+          </p>
+        </div>
+
+        <div className="inline-flex rounded-[12px] border-[2px] border-[#111] bg-white p-0.5">
           <button
             type="button"
-            onClick={() =>
-              exportCsv(
-                "grove-trees.csv",
-                filteredTrees.map((t) => ({
-                  slug: t.slug,
-                  title: t.title,
-                  purpose: t.purpose,
-                  mode: t.mode,
-                  active: t.is_active,
-                  frozen: t.is_frozen,
-                  owner: t.users?.email ?? "",
-                }))
-              )
-            }
-            className="rounded-[12px] border-[2px] border-[#111] bg-white px-3 py-1.5 text-xs font-bold shadow-[3px_3px_0_#111]"
+            onClick={() => setTab("trees")}
+            className={`rounded-[8px] px-3 py-1.5 text-xs font-bold cursor-pointer ${
+              tab === "trees" ? "bg-[#7BD389] text-[#111]" : "text-[#111]/70"
+            }`}
           >
-            Export CSV
+            Trees ({data.trees.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("users")}
+            className={`rounded-[8px] px-3 py-1.5 text-xs font-bold cursor-pointer ${
+              tab === "users" ? "bg-[#7BD389] text-[#111]" : "text-[#111]/70"
+            }`}
+          >
+            Users ({data.users.length})
           </button>
         </div>
       </div>
 
-      <div className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-5 shadow-[4px_4px_0_#111]">
-        <h2 className="font-display text-xl text-[#12372A]">Trees ({filteredTrees.length})</h2>
-        <div className="mt-3 space-y-2.5">
-          {filteredTrees.map((t) => (
-            <div
-              key={t.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-[2px] border-[#111]/15 bg-[#FFF6E5] p-3 text-sm"
-            >
-              <div>
-                <Link href={`/${t.slug}`} className="font-bold underline">
-                  {t.title}
-                </Link>{" "}
-                <span className="text-xs opacity-70">
-                  /{t.slug} · {t.mode} · {t.users?.email ?? "unknown"}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAction({
-                      action: "toggle_tree_frozen",
-                      treeId: t.id,
-                      isFrozen: !t.is_frozen,
-                    })
-                  }
-                  className={`rounded-[10px] border-[2px] border-[#111] px-3 py-1 text-xs font-bold ${
-                    t.is_frozen ? "bg-[#FF6B35]" : "bg-white"
-                  }`}
-                >
-                  {t.is_frozen ? "Unfreeze" : "Freeze"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAction({
-                      action: "toggle_tree_active",
-                      treeId: t.id,
-                      isActive: !t.is_active,
-                    })
-                  }
-                  className={`rounded-[10px] border-[2px] border-[#111] px-3 py-1 text-xs font-bold ${
-                    t.is_active ? "bg-[#7BD389]" : "bg-white"
-                  }`}
-                >
-                  {t.is_active ? "Active" : "Hidden"}
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      {tab === "trees" ? (
+        <DataTable
+          columns={treeColumns}
+          data={data.trees}
+          searchPlaceholder="Search trees by title, slug, or owner..."
+          emptyMessage="No trees found."
+        />
+      ) : (
+        <DataTable
+          columns={userColumns}
+          data={data.users}
+          searchPlaceholder="Search users by email or name..."
+          emptyMessage="No users found."
+        />
+      )}
 
-      <div className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-5 shadow-[4px_4px_0_#111]">
-        <h2 className="font-display text-xl text-[#12372A]">Users ({filteredUsers.length})</h2>
-        <div className="mt-3 space-y-2">
-          {filteredUsers.map((u) => (
-            <div
-              key={u.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#111]/15 px-3 py-2.5 text-sm"
-            >
-              <div>
-                <span className="font-bold">{u.display_name || "Owner"}</span>{" "}
-                <span className="text-xs opacity-70">{u.email}</span>
+      {/* Detail Drawer */}
+      <Dialog
+        open={Boolean(drawerTree || drawerUser)}
+        onOpenChange={(o) => {
+          if (!o) {
+            setDrawerTree(null);
+            setDrawerUser(null);
+          }
+        }}
+      >
+        <SheetContent side="right">
+          {drawerTree && (
+            <div className="space-y-4">
+              <DialogHeader>
+                <DialogTitle>{drawerTree.title}</DialogTitle>
+                <DialogDescription>
+                  grove.ng/{drawerTree.slug} · {drawerTree.users?.email ?? "Unknown owner"}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="flex flex-wrap gap-2">
+                <Badge variant={drawerTree.is_frozen ? "danger" : "success"}>
+                  {drawerTree.is_frozen ? "Frozen" : "Active"}
+                </Badge>
+                <Badge variant="info">{drawerTree.purpose}</Badge>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  runAction({
-                    action: "toggle_user_banned",
-                    targetUserId: u.id,
-                    isBanned: !u.is_banned,
-                  })
-                }
-                className={`rounded-[10px] border-[2px] border-[#111] px-3 py-1 text-xs font-bold ${
-                  u.is_banned ? "bg-[#FF6B35]" : "bg-white"
-                }`}
-              >
-                {u.is_banned ? "Banned (Unban)" : "Ban user"}
-              </button>
+              <div>
+                <h4 className="text-xs font-bold uppercase text-[#111]/70">
+                  Recent Gifts ({treeHistory.gifts.length})
+                </h4>
+                <div className="mt-2 space-y-1.5">
+                  {treeHistory.gifts.length === 0 ? (
+                    <p className="text-xs text-[#111]/60">No gifts recorded.</p>
+                  ) : (
+                    treeHistory.gifts.map((g) => (
+                      <div
+                        key={g.id}
+                        className="flex items-center justify-between rounded-[10px] border border-[#111]/20 bg-white px-3 py-2 text-xs"
+                      >
+                        <span className="font-bold">{g.giver_name}</span>
+                        <span className="tabular-nums">{formatNaira(g.amount_kobo)}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+              <div>
+                <h4 className="text-xs font-bold uppercase text-[#111]/70">
+                  Reports ({treeHistory.reports.length})
+                </h4>
+                <div className="mt-2 space-y-1.5">
+                  {treeHistory.reports.length === 0 ? (
+                    <p className="text-xs text-[#111]/60">No reports for this tree.</p>
+                  ) : (
+                    treeHistory.reports.map((r) => (
+                      <div
+                        key={r.id}
+                        className="rounded-[10px] border border-[#111]/20 bg-white px-3 py-2 text-xs"
+                      >
+                        <div className="font-bold">{r.reason}</div>
+                        <div className="text-[#111]/60">{r.status}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
             </div>
-          ))}
-        </div>
-      </div>
+          )}
+
+          {drawerUser && (
+            <div className="space-y-4">
+              <DialogHeader>
+                <DialogTitle>{drawerUser.display_name || "Grove User"}</DialogTitle>
+                <DialogDescription>{drawerUser.email}</DialogDescription>
+              </DialogHeader>
+              <div className="flex flex-wrap gap-2">
+                <Badge variant={drawerUser.is_banned ? "danger" : "success"}>
+                  {drawerUser.is_banned ? "Banned" : "Active"}
+                </Badge>
+                {drawerUser.bank_name && <Badge variant="info">{drawerUser.bank_name}</Badge>}
+              </div>
+              <div>
+                <h4 className="text-xs font-bold uppercase text-[#111]/70">
+                  Payout History ({userHistory.payouts.length})
+                </h4>
+                <div className="mt-2 space-y-1.5">
+                  {userHistory.payouts.length === 0 ? (
+                    <p className="text-xs text-[#111]/60">No payout requests yet.</p>
+                  ) : (
+                    userHistory.payouts.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between rounded-[10px] border border-[#111]/20 bg-white px-3 py-2 text-xs"
+                      >
+                        <span className="font-bold">{formatNaira(p.amount_kobo)}</span>
+                        <Badge
+                          variant={
+                            p.status === "paid"
+                              ? "success"
+                              : p.status === "pending"
+                                ? "warning"
+                                : "danger"
+                          }
+                        >
+                          {p.status}
+                        </Badge>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </SheetContent>
+      </Dialog>
+
+      {/* Freeze / Ban / Restore Confirmation Dialog */}
+      <Dialog
+        open={Boolean(confirmTarget)}
+        onOpenChange={(o) => !o && setConfirmTarget(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {confirmTarget?.kind === "tree"
+                ? confirmTarget.nextFrozen
+                  ? "Freeze Tree"
+                  : "Restore Tree"
+                : confirmTarget?.nextBanned
+                  ? "Ban User"
+                  : "Restore User"}
+            </DialogTitle>
+            <DialogDescription>
+              Provide a reason for the audit log (requires recent re-authentication).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-3 space-y-3">
+            <Input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Reason (min 3 characters)..."
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={reason.trim().length < 3 || busy}
+              onClick={() => void handleConfirmModeration()}
+            >
+              Confirm
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

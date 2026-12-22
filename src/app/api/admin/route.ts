@@ -50,16 +50,23 @@ const adminActionSchema = z.discriminatedUnion("action", [
     action: z.literal("toggle_tree_frozen"),
     treeId: z.string().uuid(),
     isFrozen: z.boolean(),
+    reason: z.string().max(200).optional(),
   }),
   z.object({
     action: z.literal("toggle_user_banned"),
     targetUserId: z.string().uuid(),
     isBanned: z.boolean(),
+    reason: z.string().max(200).optional(),
   }),
   z.object({
     action: z.literal("toggle_gift_hidden"),
     giftId: z.string().uuid(),
     isHidden: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("refund_gift"),
+    giftId: z.string().uuid(),
+    reason: z.string().min(3).max(200),
   }),
   z.object({
     action: z.literal("resolve_report"),
@@ -85,6 +92,7 @@ export async function GET(req: NextRequest) {
 
   const days = Math.min(90, Math.max(1, Number(req.nextUrl.searchParams.get("days") || 30)));
   const sinceIso = new Date(Date.now() - days * 24 * 3600 * 1000).toISOString();
+  const prevSinceIso = new Date(Date.now() - days * 2 * 24 * 3600 * 1000).toISOString();
   const twoMinsAgoIso = new Date(Date.now() - 2 * 60 * 1000).toISOString();
   const sixtyMinsAgoIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 
@@ -111,6 +119,7 @@ export async function GET(req: NextRequest) {
     presenceActiveRes,
     presenceBucketsRes,
     eventsRes,
+    prevGiftsRes,
   ] = await Promise.all([
     admin.from("payouts").select("*").order("created_at", { ascending: false }).limit(100),
     admin
@@ -149,7 +158,38 @@ export async function GET(req: NextRequest) {
       .select("event_name, path, device_type, created_at")
       .gte("created_at", sinceIso)
       .limit(500),
+    admin
+      .from("gifts")
+      .select("amount_kobo, fee_kobo, quantity, status, created_at")
+      .gte("created_at", prevSinceIso)
+      .lt("created_at", sinceIso)
+      .limit(200),
   ]);
+
+  const ENV_KEYS = [
+    "NEXT_PUBLIC_APP_URL",
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "PAYMENT_PROVIDER",
+    "PAYSTACK_SECRET_KEY",
+    "VELVPAY_SECRET_KEY",
+    "CRON_SECRET",
+    "UPSTASH_REDIS_REST_URL",
+    "TURNSTILE_SECRET_KEY",
+    "RESEND_API_KEY",
+    "ADMIN_EMAILS",
+  ] as const;
+
+  const envChecklist = ENV_KEYS.map((key) => ({
+    key,
+    set: Boolean(process.env[key] && process.env[key]!.trim().length > 0),
+  }));
+
+  const appVersion =
+    process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ||
+    process.env.npm_package_version ||
+    "0.1.0";
 
   // Mask bank account numbers by default until explicitly clicked
   const payouts = (payoutsRes.data ?? []).map((p) => {
@@ -177,6 +217,9 @@ export async function GET(req: NextRequest) {
     presenceActive: presenceActiveRes.data ?? [],
     presenceBuckets: presenceBucketsRes.data ?? [],
     events: eventsRes.data ?? [],
+    previousGifts: prevGiftsRes.data ?? [],
+    envChecklist,
+    appVersion,
   });
 }
 
@@ -357,6 +400,7 @@ export async function PATCH(req: NextRequest) {
       targetType: "tree",
       targetId: body.treeId,
       ip: ctx.ip,
+      metadata: body.reason ? { reason: body.reason.trim() } : undefined,
     });
     return NextResponse.json({ ok: true });
   }
@@ -371,6 +415,7 @@ export async function PATCH(req: NextRequest) {
       targetType: "user",
       targetId: body.targetUserId,
       ip: ctx.ip,
+      metadata: body.reason ? { reason: body.reason.trim() } : undefined,
     });
     return NextResponse.json({ ok: true });
   }
@@ -385,6 +430,44 @@ export async function PATCH(req: NextRequest) {
       targetType: "gift",
       targetId: body.giftId,
       ip: ctx.ip,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "refund_gift") {
+    const { data: gift } = await admin
+      .from("gifts")
+      .update({ status: "failed", is_hidden: true })
+      .eq("id", body.giftId)
+      .select("id, tree_id, amount_kobo, trees(owner_id)")
+      .maybeSingle();
+
+    if (gift) {
+      const ownerId = Array.isArray(gift.trees)
+        ? gift.trees[0]?.owner_id
+        : (gift.trees as unknown as { owner_id?: string } | null)?.owner_id;
+      if (ownerId) {
+        await admin.from("ledger_entries").insert({
+          tree_id: gift.tree_id,
+          owner_id: ownerId,
+          gift_id: gift.id,
+          entry_type: "refund",
+          amount_kobo: Number(gift.amount_kobo),
+          currency: "NGN",
+          note: `Admin refund: ${body.reason.trim()}`,
+        });
+      }
+    }
+
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: "gift_refunded",
+      targetType: "gift",
+      targetId: body.giftId,
+      ip: ctx.ip,
+      metadata: { reason: body.reason.trim() },
     });
     return NextResponse.json({ ok: true });
   }

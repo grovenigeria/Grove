@@ -55,6 +55,7 @@ test.describe("Auth signup verification & hidden admin", () => {
 
     await page.goto("/login");
     await page.getByRole("button", { name: /create account/i }).click();
+    await page.getByLabel("Your Grove Username").fill("verify_tester");
     await page.getByLabel("Email Address").fill("verify-test@example.com");
     await page.getByLabel("Password").fill("StrongPassword123!");
     await page.getByRole("button", { name: "Create account" }).click();
