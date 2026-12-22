@@ -1,18 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 
 export function ScrollToTopButton() {
+  const pathname = usePathname();
   const [visible, setVisible] = useState(false);
 
+  const isDashboardRoute =
+    pathname?.startsWith("/dashboard") || pathname?.startsWith("/new");
+
   useEffect(() => {
+    if (isDashboardRoute) {
+      setVisible(false);
+      return;
+    }
     const onScroll = () => {
       setVisible(window.scrollY > 420);
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  }, [isDashboardRoute]);
+
+  if (isDashboardRoute) return null;
 
   function handleScrollTop() {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
