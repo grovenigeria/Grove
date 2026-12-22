@@ -15,6 +15,7 @@ import { Logo } from "@/components/Logo";
 export interface AdminDataset {
   role: "admin" | "support";
   adminEmail: string;
+  securitySoftMode?: boolean;
   payouts: Array<{
     id: string;
     tree_id: string;
@@ -290,6 +291,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </aside>
 
           <main className="min-w-0">
+            {data?.securitySoftMode && (
+              <div className="mb-5 rounded-[16px] border-[2.5px] border-[#111] bg-[#FFE27A] px-4 py-3 text-sm font-bold text-[#111] shadow-[3px_3px_0_#111]">
+                SECURITY_SOFT_MODE is ON — missing Turnstile or Upstash keys are bypassed with
+                warnings. Turn off SECURITY_SOFT_MODE before production launch.
+              </div>
+            )}
             {loading && !data ? (
               <div className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-8 text-center font-bold">
                 Loading admin telemetry...

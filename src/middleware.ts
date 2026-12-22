@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { validateRuntimeEnv } from "@/lib/env";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/new", "/admin"];
+const PROTECTED_PREFIXES = ["/dashboard", "/new"];
 const AUTH_MATCH_PREFIXES = ["/dashboard", "/new", "/admin", "/signin", "/login", "/signup"];
 
 function buildCsp(): string {
@@ -88,6 +88,30 @@ export async function middleware(request: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
+    const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
+    if (isAdminRoute) {
+      let isVerifiedAdmin = false;
+      if (user && user.email_confirmed_at) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("role, is_banned")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (profile?.role === "admin" && !profile.is_banned) {
+          isVerifiedAdmin = true;
+        }
+      }
+      if (!isVerifiedAdmin) {
+        const notFoundRes = NextResponse.rewrite(new URL("/_not-found", request.url), {
+          status: 404,
+        });
+        notFoundRes.headers.set("Content-Security-Policy", csp);
+        notFoundRes.headers.set("X-Robots-Tag", "noindex, nofollow");
+        notFoundRes.headers.set("Cache-Control", "no-store, max-age=0");
+        return notFoundRes;
+      }
+    }
+
     const isProtected = PROTECTED_PREFIXES.some(
       (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
     );
@@ -102,6 +126,14 @@ export async function middleware(request: NextRequest) {
   }
 
   response.headers.set("Content-Security-Policy", csp);
+  if (
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname.startsWith("/api/admin")
+  ) {
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    response.headers.set("Cache-Control", "no-store, max-age=0");
+  }
   return response;
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/Navbar";
@@ -8,16 +9,17 @@ import { Logo } from "@/components/Logo";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
 
+const IS_DEV = process.env.NODE_ENV !== "production";
+
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get("redirectTo") || "/dashboard";
   const wantsSignUp = searchParams.get("mode") === "signup";
+  const otpFlagEnabled = process.env.NEXT_PUBLIC_OTP_LOGIN === "true";
 
-  const [mode, setMode] = useState<"otp" | "password" | "reset">(
-    wantsSignUp ? "password" : "otp"
-  );
-  const [otpStep, setOtpStep] = useState<"email" | "code">("email");
+  const [mode, setMode] = useState<"otp" | "password" | "reset">("password");
+  const [verifyFlow, setVerifyFlow] = useState<"none" | "signup" | "email">("none");
   const [otpCode, setOtpCode] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
 
@@ -36,9 +38,9 @@ function LoginForm() {
     return () => clearTimeout(t);
   }, [resendCooldown]);
 
-  const verifyOtpCode = useCallback(
+  const verifyCode = useCallback(
     async (tokenValue: string) => {
-      if (tokenValue.length !== 6 || loading) return;
+      if (tokenValue.length !== 6 || loading || verifyFlow === "none") return;
       setError(null);
       setMessage(null);
 
@@ -57,21 +59,27 @@ function LoginForm() {
         });
         if (!guardRes.ok) {
           const gJson = await guardRes.json().catch(() => ({}));
-          setError(gJson.error || "Too many attempts. Please wait and try again.");
+          setError(
+            gJson.error || "Too many verification attempts. Please wait and try again."
+          );
           return;
         }
 
         const { error: verifyErr } = await supabase.auth.verifyOtp({
           email: email.trim(),
           token: tokenValue,
-          type: "email",
+          type: verifyFlow,
         });
 
         if (verifyErr) {
           setFailureCount((c) => c + 1);
           const msg = verifyErr.message.toLowerCase();
           if (msg.includes("expired")) {
-            setError("That code has expired. Tap Resend code to get a new one.");
+            setError("That code has expired (codes last 10 minutes). Tap Resend code.");
+          } else if (msg.includes("rate") || msg.includes("too many")) {
+            setError("Too many attempts. Please wait a few minutes and try again.");
+          } else if (IS_DEV) {
+            setError(`[verify:${verifyFlow}] ${verifyErr.message}`);
           } else {
             setError("Incorrect 6-digit code. Please check and try again.");
           }
@@ -84,8 +92,71 @@ function LoginForm() {
         setLoading(false);
       }
     },
-    [email, failureCount, loading, redirectTo, router]
+    [email, failureCount, loading, redirectTo, router, verifyFlow]
   );
+
+  async function handleResendCode() {
+    if (resendCooldown > 0 || loading || verifyFlow === "none") return;
+    setError(null);
+    setMessage(null);
+
+    const supabase = createClient();
+    if (!supabase) {
+      setError("Authentication is not configured yet.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const guardRes = await fetch("/api/auth/guard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "otp_send",
+          turnstileToken: turnstileToken || undefined,
+          failureCount,
+        }),
+      });
+      if (!guardRes.ok) {
+        const gJson = await guardRes.json().catch(() => ({}));
+        setError(gJson.error || "Too many attempts. Please wait and try again.");
+        return;
+      }
+
+      if (verifyFlow === "signup") {
+        const { error: resendErr } = await supabase.auth.resend({
+          type: "signup",
+          email: email.trim(),
+        });
+        if (resendErr) {
+          setError(
+            IS_DEV
+              ? `[resend:signup] ${resendErr.message}`
+              : "Could not resend verification code. Please wait a moment."
+          );
+          return;
+        }
+      } else {
+        const { error: otpErr } = await supabase.auth.signInWithOtp({
+          email: email.trim(),
+          options: { shouldCreateUser: true },
+        });
+        if (otpErr) {
+          setError(
+            IS_DEV
+              ? `[resend:email] ${otpErr.message}`
+              : "Could not resend code. Please try again."
+          );
+          return;
+        }
+      }
+
+      setResendCooldown(60);
+      setMessage("A new 6-digit verification code was sent.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function handleSendOtp(e?: React.FormEvent) {
     e?.preventDefault();
@@ -121,13 +192,13 @@ function LoginForm() {
       });
 
       if (otpErr) {
-        setError("Could not send code right now. Please try again.");
+        setError(IS_DEV ? `[otp_send] ${otpErr.message}` : "Could not send code right now.");
         return;
       }
 
-      setOtpStep("code");
+      setVerifyFlow("email");
       setOtpCode("");
-      setResendCooldown(30);
+      setResendCooldown(60);
     } finally {
       setLoading(false);
     }
@@ -164,38 +235,64 @@ function LoginForm() {
 
       if (!guardRes.ok) {
         const gJson = await guardRes.json().catch(() => ({}));
-        setError(gJson.error || "Too many attempts. Please wait and try again.");
+        setError(
+          IS_DEV
+            ? `[guard:${action}] ${gJson.error || guardRes.statusText}`
+            : gJson.error || "Too many attempts. Please wait and try again."
+        );
         return;
       }
 
       if (mode === "reset") {
-        await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
-        });
-        setMessage("If an account exists for that email, a reset link is on the way.");
+        await supabase.auth.resetPasswordForEmail(email.trim());
+        setVerifyFlow("none");
+        router.push("/reset-password");
       } else if (isSignUp) {
-        const { error: signUpErr } = await supabase.auth.signUp({
-          email,
+        const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+          email: email.trim(),
           password,
-          options: {
-            emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(
-              redirectTo
-            )}`,
-          },
         });
         if (signUpErr) {
-          setError("Could not create account. Please check your details or sign in.");
+          const lower = signUpErr.message.toLowerCase();
+          if (lower.includes("already registered") || lower.includes("already exists")) {
+            setError("An account with this email already exists. Try signing in instead.");
+          } else {
+            setError(
+              IS_DEV
+                ? `[signup] ${signUpErr.message}`
+                : "Could not create account. Please check your details or sign in."
+            );
+          }
+        } else if (signUpData.user && (signUpData.user.identities?.length ?? 1) === 0) {
+          setError("An account with this email already exists. Try signing in instead.");
+        } else if (signUpData.session) {
+          router.push(redirectTo);
+          router.refresh();
         } else {
-          setMessage("Account created! Check your email for your verification code.");
+          setVerifyFlow("signup");
+          setOtpCode("");
+          setResendCooldown(60);
         }
       } else {
         const { error: signInErr } = await supabase.auth.signInWithPassword({
-          email,
+          email: email.trim(),
           password,
         });
         if (signInErr) {
+          const lower = signInErr.message.toLowerCase();
+          if (lower.includes("email not confirmed") || lower.includes("not confirmed")) {
+            await supabase.auth.resend({
+              type: "signup",
+              email: email.trim(),
+            });
+            setVerifyFlow("signup");
+            setOtpCode("");
+            setResendCooldown(60);
+            setMessage("Your email isn't confirmed yet. We just sent a new 6-digit code.");
+            return;
+          }
           setFailureCount((c) => c + 1);
-          setError("Invalid email or password.");
+          setError(IS_DEV ? `[signin] ${signInErr.message}` : "Invalid email or password.");
         } else {
           router.push(redirectTo);
           router.refresh();
@@ -207,7 +304,8 @@ function LoginForm() {
   }
 
   const showTurnstile =
-    (mode === "otp" && otpStep === "email") ||
+    verifyFlow !== "none" ||
+    (otpFlagEnabled && mode === "otp") ||
     (mode === "password" && isSignUp) ||
     failureCount >= 3;
 
@@ -218,59 +316,64 @@ function LoginForm() {
           <Logo variant="color" size="sm" />
         </div>
         <h1 className="font-display text-3xl">
-          {mode === "reset" ? "Reset password" : "Sign in to Grove"}
+          {verifyFlow !== "none"
+            ? "Verify your email"
+            : mode === "reset"
+              ? "Reset password"
+              : isSignUp
+                ? "Create your Grove account"
+                : "Sign in to Grove"}
         </h1>
         <p className="mt-1 text-sm font-medium text-[#111]/75">
-          {mode === "reset"
-            ? "Enter your email to receive a password reset code."
-            : "Create trees, track gifts, and request payouts."}
+          {verifyFlow !== "none"
+            ? `Enter the 6-digit code we sent to ${email}`
+            : mode === "reset"
+              ? "Enter your email and we'll send you a 6-digit code."
+              : "Create trees, track gifts, and request payouts."}
         </p>
 
-        {/* Mode Tabs */}
-        <div className="mt-5 grid grid-cols-2 gap-2 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode("otp");
-              setOtpStep("email");
-              setError(null);
-              setMessage(null);
-            }}
-            className={`rounded-[12px] py-2 text-xs font-bold transition-colors ${
-              mode === "otp" ? "border-[2px] border-[#111] bg-[#7BD389]" : ""
-            }`}
-          >
-            6-Digit Code
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("password");
-              setError(null);
-              setMessage(null);
-            }}
-            className={`rounded-[12px] py-2 text-xs font-bold transition-colors ${
-              mode === "password" || mode === "reset"
-                ? "border-[2px] border-[#111] bg-[#7BD389]"
-                : ""
-            }`}
-          >
-            Email + Password
-          </button>
-        </div>
+        {/* Mode Tabs: only shown when NEXT_PUBLIC_OTP_LOGIN=true and not mid-verification */}
+        {otpFlagEnabled && verifyFlow === "none" && (
+          <div className="mt-5 grid grid-cols-2 gap-2 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMode("password");
+                setError(null);
+                setMessage(null);
+              }}
+              className={`rounded-[12px] py-2 text-xs font-bold transition-colors ${
+                mode === "password" || mode === "reset"
+                  ? "border-[2px] border-[#111] bg-[#7BD389]"
+                  : ""
+              }`}
+            >
+              Email + Password
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("otp");
+                setError(null);
+                setMessage(null);
+              }}
+              className={`rounded-[12px] py-2 text-xs font-bold transition-colors ${
+                mode === "otp" ? "border-[2px] border-[#111] bg-[#7BD389]" : ""
+              }`}
+            >
+              6-Digit Code
+            </button>
+          </div>
+        )}
 
-        {mode === "otp" && otpStep === "code" ? (
+        {verifyFlow !== "none" ? (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void verifyOtpCode(otpCode);
+              void verifyCode(otpCode);
             }}
             className="mt-5 space-y-4"
           >
-            <p className="text-sm font-semibold text-[#111]">
-              Enter the 6-digit code we sent to <span className="font-bold">{email}</span>
-            </p>
-
             <div>
               <label htmlFor="otp-code" className="mb-1.5 block text-xs font-bold uppercase">
                 6-digit verification code
@@ -287,7 +390,7 @@ function LoginForm() {
                   const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
                   setOtpCode(digits);
                   if (digits.length === 6) {
-                    void verifyOtpCode(digits);
+                    void verifyCode(digits);
                   }
                 }}
                 onPaste={(e) => {
@@ -299,7 +402,7 @@ function LoginForm() {
                     e.preventDefault();
                     setOtpCode(pasted);
                     if (pasted.length === 6) {
-                      void verifyOtpCode(pasted);
+                      void verifyCode(pasted);
                     }
                   }
                 }}
@@ -308,9 +411,17 @@ function LoginForm() {
               />
             </div>
 
+            {showTurnstile && <TurnstileWidget onVerify={setTurnstileToken} size="invisible" />}
+
             {error && (
               <div className="rounded-[14px] border-[2px] border-[#111] bg-[#FF6B35]/20 p-3 text-xs font-bold">
                 {error}
+              </div>
+            )}
+
+            {message && (
+              <div className="rounded-[14px] border-[2px] border-[#111] bg-[#7BD389] p-3 text-xs font-bold">
+                {message}
               </div>
             )}
 
@@ -319,14 +430,14 @@ function LoginForm() {
               disabled={loading || otpCode.length !== 6}
               className="nb-btn flex min-h-[52px] w-full items-center justify-center bg-[#FF6B35] px-5 py-3 text-base font-bold text-[#111] disabled:opacity-60"
             >
-              {loading ? "Verifying..." : "Verify & Sign In"}
+              {loading ? "Verifying..." : "Verify & Continue"}
             </button>
 
             <div className="flex items-center justify-between text-xs font-bold">
               <button
                 type="button"
                 disabled={resendCooldown > 0 || loading}
-                onClick={() => void handleSendOtp()}
+                onClick={() => void handleResendCode()}
                 className="underline disabled:no-underline disabled:opacity-50"
               >
                 {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : "Resend code"}
@@ -334,9 +445,10 @@ function LoginForm() {
               <button
                 type="button"
                 onClick={() => {
-                  setOtpStep("email");
+                  setVerifyFlow("none");
                   setOtpCode("");
                   setError(null);
+                  setMessage(null);
                 }}
                 className="underline"
               >
@@ -344,7 +456,7 @@ function LoginForm() {
               </button>
             </div>
           </form>
-        ) : mode === "otp" ? (
+        ) : otpFlagEnabled && mode === "otp" ? (
           <form onSubmit={handleSendOtp} className="mt-5 space-y-4">
             <div>
               <label htmlFor="login-email" className="mb-1.5 block text-xs font-bold uppercase">
@@ -388,6 +500,7 @@ function LoginForm() {
                 id="login-email"
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
@@ -401,26 +514,22 @@ function LoginForm() {
                   <label htmlFor="login-password" className="block text-xs font-bold uppercase">
                     Password
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode("reset");
-                      setError(null);
-                      setMessage(null);
-                    }}
+                  <Link
+                    href="/reset-password"
                     className="text-xs font-bold text-[#FF6B35] hover:underline"
                   >
                     Forgot password?
-                  </button>
+                  </Link>
                 </div>
                 <input
                   id="login-password"
                   type="password"
                   required
+                  autoComplete={isSignUp ? "new-password" : "current-password"}
                   minLength={isSignUp ? 10 : 6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="At least 10 characters"
+                  placeholder={isSignUp ? "At least 10 characters" : "Enter your password"}
                   className="nb-input w-full px-3.5 py-2.5 text-sm font-medium"
                 />
                 {isSignUp && (
@@ -453,28 +562,36 @@ function LoginForm() {
               {loading
                 ? "Working..."
                 : mode === "reset"
-                  ? "Send Reset Link"
+                  ? "Send code"
                   : isSignUp
-                    ? "Create Account"
-                    : "Sign In"}
+                    ? "Create account"
+                    : "Sign in"}
             </button>
 
             {mode === "password" && (
               <button
                 type="button"
-                onClick={() => setIsSignUp((v) => !v)}
+                onClick={() => {
+                  setIsSignUp((v) => !v);
+                  setError(null);
+                  setMessage(null);
+                }}
                 className="w-full text-center text-xs font-bold underline"
               >
                 {isSignUp
                   ? "Already have an account? Sign in"
-                  : "Need an account? Sign up"}
+                  : "New here? Create account"}
               </button>
             )}
 
             {mode === "reset" && (
               <button
                 type="button"
-                onClick={() => setMode("password")}
+                onClick={() => {
+                  setMode("password");
+                  setError(null);
+                  setMessage(null);
+                }}
                 className="w-full text-center text-xs font-bold underline"
               >
                 Back to sign in
@@ -491,7 +608,15 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen bg-[#FFF6E5] text-[#111]">
       <Navbar />
-      <Suspense fallback={<div className="p-12 text-center font-bold">Loading...</div>}>
+      <Suspense
+        fallback={
+          <main className="mx-auto max-w-md px-4 py-16">
+            <div className="nb-card rounded-[20px] bg-white p-8 text-center font-bold">
+              Loading sign-in...
+            </div>
+          </main>
+        }
+      >
         <LoginForm />
       </Suspense>
       <Footer />

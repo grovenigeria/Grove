@@ -50,8 +50,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const turnstileOk = await verifyTurnstileToken(parsed.data.turnstileToken, ip);
-  if (!turnstileOk) {
+  const turnstile = await verifyTurnstileToken(parsed.data.turnstileToken, ip);
+  if (!turnstile.ok) {
     return NextResponse.json(
       { error: "Security check failed. Please try again." },
       { status: 403 }

@@ -58,10 +58,15 @@ export async function POST(req: NextRequest) {
     action === "otp_send" || action === "signup" || failureCount >= 3;
 
   if (needsTurnstile) {
-    const ok = await verifyTurnstileToken(turnstileToken, ip);
-    if (!ok) {
+    const turnstile = await verifyTurnstileToken(turnstileToken, ip);
+    if (!turnstile.ok) {
+      const isDev = process.env.NODE_ENV !== "production";
       return NextResponse.json(
-        { error: "Please complete the security check." },
+        {
+          error: isDev
+            ? `[turnstile] ${turnstile.error || "Turnstile verification failed."}`
+            : "Please complete the security check.",
+        },
         { status: 403 }
       );
     }

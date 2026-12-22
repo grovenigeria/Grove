@@ -1,16 +1,19 @@
 "use client";
 
-import { forwardRef, useState } from "react";
+import { forwardRef, useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { PublicGift, TreeMode, TreeThemeId } from "@/lib/types";
-import { getSlotPosition } from "@/lib/tree-slots";
 import {
+  GROWTH_STAGES,
   getGrowthStage,
   getGroveSaplingCount,
   getTreeScale,
 } from "@/lib/growth";
-import { OrnamentSvg } from "./OrnamentSvg";
-import { GiftBoxSvg } from "./GiftBoxSvg";
+import {
+  computeDeterministicOrnamentPlacements,
+  getStageCanopy,
+} from "@/lib/tree-placement";
+import { triggerHaptic } from "@/lib/haptics";
 
 interface GiftTreeProps {
   title: string;
@@ -21,14 +24,39 @@ interface GiftTreeProps {
   onSelectGift: (gift: PublicGift) => void;
   newlyAddedIds?: Set<string>;
   shaking?: boolean;
+  stageBurst?: boolean;
   svgClassName?: string;
 }
 
-/**
- * Hand-drawn-looking imperfect canopy outline (asymmetric organic scallops)
- */
-const HAND_DRAWN_CANOPY_PATH =
-  "M 142 352 C 92 349, 54 314, 64 266 C 46 232, 56 184, 98 164 C 102 120, 142 86, 188 94 C 208 58, 254 44, 292 64 C 322 42, 372 52, 388 86 C 436 74, 484 104, 486 150 C 534 166, 554 214, 532 258 C 546 304, 514 348, 464 352 C 426 368, 372 358, 336 362 C 296 368, 256 356, 218 362 C 184 366, 160 360, 142 352 Z";
+const AMBIENT_LEAVES = [
+  { left: "16%", delay: "0s", dur: "7.5s" },
+  { left: "48%", delay: "2.1s", dur: "8.8s" },
+  { left: "78%", delay: "4.2s", dur: "7.9s" },
+];
+
+const GROVE_COMPANIONS = [
+  { left: "3%", bottom: "16%", scale: 0.34, src: "/tree/stage-3.webp" },
+  { left: "82%", bottom: "16%", scale: 0.36, src: "/tree/stage-3.webp" },
+  { left: "9%", bottom: "14%", scale: 0.28, src: "/tree/stage-2.webp" },
+  { left: "75%", bottom: "14%", scale: 0.3, src: "/tree/stage-2.webp" },
+  { left: "1%", bottom: "13%", scale: 0.24, src: "/tree/stage-2.webp" },
+  { left: "86%", bottom: "13%", scale: 0.25, src: "/tree/stage-2.webp" },
+  { left: "15%", bottom: "13%", scale: 0.22, src: "/tree/stage-1.webp" },
+  { left: "69%", bottom: "13%", scale: 0.22, src: "/tree/stage-1.webp" },
+  { left: "21%", bottom: "12%", scale: 0.2, src: "/tree/stage-1.webp" },
+  { left: "63%", bottom: "12%", scale: 0.2, src: "/tree/stage-1.webp" },
+  { left: "27%", bottom: "12%", scale: 0.18, src: "/tree/stage-1.webp" },
+  { left: "57%", bottom: "12%", scale: 0.18, src: "/tree/stage-1.webp" },
+];
+
+function getBoxImageNumber(quantity: number): 1 | 2 | 3 | 4 | 5 | 6 {
+  if (quantity >= 40) return 6;
+  if (quantity >= 25) return 5;
+  if (quantity >= 12) return 4;
+  if (quantity >= 6) return 3;
+  if (quantity >= 2) return 2;
+  return 1;
+}
 
 export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
   function GiftTree(
@@ -41,21 +69,86 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
       onSelectGift,
       newlyAddedIds,
       shaking = false,
+      stageBurst = false,
       svgClassName = "",
     },
     ref
   ) {
+    const [isMobile, setIsMobile] = useState(false);
+    const [reducedMotion, setReducedMotion] = useState(false);
     const [swingingId, setSwingingId] = useState<string | null>(null);
-    const confirmedCount = gifts.length;
-    const boxesCount = totalBoxes ?? gifts.reduce((acc, g) => acc + (g.quantity || 1), 0);
-    const growthStage = getGrowthStage(boxesCount);
-    const canopyScale = getTreeScale(boxesCount);
+
+    useEffect(() => {
+      if (typeof window === "undefined") return;
+      const update = () => {
+        setIsMobile(window.innerWidth < 768);
+        setReducedMotion(
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        );
+      };
+      queueMicrotask(update);
+      window.addEventListener("resize", update, { passive: true });
+      return () => window.removeEventListener("resize", update);
+    }, []);
+
+    const boxesCount =
+      totalBoxes ?? gifts.reduce((acc, g) => acc + (g.quantity || 1), 0);
+    const stage = getGrowthStage(boxesCount);
+    const treeScale = getTreeScale(boxesCount);
     const saplingCount = getGroveSaplingCount(boxesCount);
-    const ornamentBoost = growthStage.index >= 5 ? 1.08 : 1;
+    const canopyMeta = getStageCanopy(stage.stageNumber);
+
+    // Preload current stage immediately; idle-load remaining stages
+    useEffect(() => {
+      if (typeof window === "undefined") return;
+      const prefetchOthers = () => {
+        for (const s of GROWTH_STAGES) {
+          if (s.stageNumber === stage.stageNumber) continue;
+          const img = new window.Image();
+          img.src = s.artSrc;
+        }
+      };
+      const w = window as Window & {
+        requestIdleCallback?: (cb: () => void) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (w.requestIdleCallback) {
+        const id = w.requestIdleCallback(prefetchOthers);
+        return () => w.cancelIdleCallback?.(id);
+      }
+      const tid = setTimeout(prefetchOthers, 1200);
+      return () => clearTimeout(tid);
+    }, [stage.stageNumber]);
+
+    // Render caps: max 60 ornaments on mobile, 120 on desktop (newest first, then largest)
+    const maxOrnaments = isMobile ? 60 : 120;
+    const visibleOrnaments = useMemo(() => {
+      if (gifts.length <= maxOrnaments) return gifts;
+      const sorted = [...gifts].sort((a, b) => {
+        const dt =
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        if (dt !== 0) return dt;
+        return (b.quantity || 1) - (a.quantity || 1);
+      });
+      return sorted.slice(0, maxOrnaments);
+    }, [gifts, maxOrnaments]);
+
+    const placements = useMemo(() => {
+      const slots = visibleOrnaments.map((g, idx) => g.slot_index ?? idx);
+      return computeDeterministicOrnamentPlacements(slots, stage.stageNumber);
+    }, [visibleOrnaments, stage.stageNumber]);
+
+    // Gift box pile at base: max 24 visible boxes, "+N more" chip for the rest
+    const visibleBoxes = useMemo(() => gifts.slice(0, 24), [gifts]);
+    const extraBoxesCount = Math.max(0, gifts.length - visibleBoxes.length);
 
     function handleOrnamentTap(gift: PublicGift) {
+      triggerHaptic("tap");
       setSwingingId(gift.id);
-      setTimeout(() => setSwingingId((curr) => (curr === gift.id ? null : curr)), 600);
+      setTimeout(
+        () => setSwingingId((curr) => (curr === gift.id ? null : curr)),
+        600
+      );
       onSelectGift(gift);
     }
 
@@ -63,262 +156,254 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
       <div
         ref={ref}
         data-theme={theme}
-        className={`relative w-full ${shaking ? "tree-shake" : ""}`}
+        data-stage={stage.stageNumber}
+        className={`relative mx-auto aspect-[4/5] w-full max-w-[540px] overflow-hidden rounded-[24px] border-[2.5px] border-[#111] bg-[#12372A] shadow-[6px_6px_0_#111] select-none ${
+          shaking ? "tree-shake" : ""
+        } ${svgClassName}`}
+        role="img"
+        aria-label={`${title} — ${stage.name} stage with ${boxesCount} boxes`}
       >
-        <svg
-          viewBox="0 0 600 490"
-          className={`h-full w-full select-none ${svgClassName}`}
-          role="img"
-          aria-label={`${title} gift tree with ${confirmedCount} ornaments`}
+        {/* Grove companion trees (fading in around the main tree past 250 boxes) */}
+        {saplingCount > 0 &&
+          GROVE_COMPANIONS.slice(0, saplingCount).map((comp, idx) => (
+            <motion.img
+              key={idx}
+              src={comp.src}
+              alt=""
+              aria-hidden="true"
+              initial={reducedMotion ? { opacity: 0.72 } : { opacity: 0, scale: 0.85 }}
+              animate={{ opacity: 0.78, scale: 1 }}
+              transition={{ duration: reducedMotion ? 0.1 : 0.6, delay: idx * 0.04 }}
+              style={{
+                left: comp.left,
+                bottom: comp.bottom,
+                width: `${Math.round(comp.scale * 100)}%`,
+              }}
+              className="pointer-events-none absolute z-0 aspect-[4/5] object-contain opacity-75"
+            />
+          ))}
+
+        {/* Main Realistic Stage Scene with 1.2s crossfade + continuous 1.00..1.04 scale */}
+        <motion.div
+          animate={{ scale: treeScale }}
+          transition={
+            reducedMotion
+              ? { duration: 0.1 }
+              : { type: "spring", stiffness: 120, damping: 18 }
+          }
+          style={{ transformOrigin: "50% 82%" }}
+          className="relative z-10 h-full w-full"
         >
-          <defs>
-            <clipPath id="canopy-handdrawn-clip">
-              <path d={HAND_DRAWN_CANOPY_PATH} />
-            </clipPath>
-          </defs>
-
-          {/* Yellow sun (yellow only on the tree) */}
-          <circle cx="518" cy="68" r="24" fill="#111111" />
-          <circle
-            cx="514"
-            cy="64"
-            r="24"
-            fill="#FFD93D"
-            stroke="#111111"
-            strokeWidth="3"
-          />
-
-          {/* Trunk with bark lines */}
-          <g>
-            <path
-              d="M276 462 L286 320 L248 272 L262 260 L292 296 L300 240 L315 242 L314 298 L342 262 L356 274 L318 322 L328 462 Z"
-              fill="#111111"
-              transform="translate(5, 0)"
+          <AnimatePresence mode="sync">
+            <motion.img
+              key={stage.stageNumber}
+              src={stage.artSrc}
+              alt={`${title} at ${stage.name} stage`}
+              width={1200}
+              height={1500}
+              decoding="async"
+              fetchPriority="high"
+              initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={reducedMotion ? { opacity: 0 } : { opacity: 0 }}
+              transition={{ duration: reducedMotion ? 0.1 : 1.2, ease: "easeOut" }}
+              className="absolute inset-0 h-full w-full object-cover"
             />
-            <path
-              d="M276 462 L286 320 L248 272 L262 260 L292 296 L300 240 L315 242 L314 298 L342 262 L356 274 L318 322 L328 462 Z"
-              fill="var(--trunk-brown)"
-              stroke="#111111"
-              strokeWidth="3.5"
-              strokeLinejoin="round"
-            />
-            {/* Bark lines */}
-            <path
-              d="M294 434 C295 404, 297 380, 296 356 M312 444 C311 416, 313 394, 311 372 M302 396 L302 380"
-              stroke="#111111"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-          </g>
+          </AnimatePresence>
 
-          {/* Flat ground line */}
-          <line
-            x1="36"
-            y1="462"
-            x2="564"
-            y2="462"
-            stroke="#111111"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-          />
-
-          {/* Grove saplings planted around the main tree past 250 boxes (1 per 100 boxes, up to 12) */}
-          {saplingCount > 0 &&
-            Array.from({ length: saplingCount }).map((_, idx) => {
-              const positions = [66, 534, 108, 492, 152, 448, 86, 514, 130, 470, 174, 426];
-              const sx = positions[idx % positions.length];
-              return (
-                <g key={idx} transform={`translate(${sx}, 462)`}>
-                  <line x1="0" y1="0" x2="0" y2="-22" stroke="#6B4A2F" strokeWidth="3" strokeLinecap="round" />
-                  <circle cx="0" cy="-26" r="10" fill="var(--canopy-sage)" stroke="#111111" strokeWidth="2.2" />
-                  <circle cx="-6" cy="-20" r="6" fill="var(--canopy-deep)" stroke="#111111" strokeWidth="2" />
-                </g>
-              );
-            })}
-
-          {/* Hand-drawn canopy shape */}
-          <motion.g
-            animate={{ scale: canopyScale }}
-            transition={{ type: "spring", stiffness: 200, damping: 16 }}
-            style={{ transformOrigin: "300px 230px" }}
-          >
-            {/* Extra upper canopy layer for Grand / Ancient stages */}
-            {growthStage.index >= 6 && (
-              <ellipse
-                cx="300"
-                cy="118"
-                rx="132"
-                ry="64"
-                fill="var(--canopy-deep)"
-                stroke="#111111"
-                strokeWidth="3.5"
+          {/* Light Ambient Layer (soft round warm light glows + drifting leaves, no sparkles) */}
+          {!reducedMotion && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+            >
+              <motion.div
+                animate={{ opacity: [0.16, 0.3, 0.16], scale: [0.96, 1.04, 0.96] }}
+                transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
+                className="absolute top-[18%] left-[24%] h-44 w-44 rounded-full bg-[#FFE27A]/35 blur-2xl"
               />
-            )}
-
-            {/* Hard offset shadow */}
-            <path d={HAND_DRAWN_CANOPY_PATH} fill="#111111" transform="translate(6, 6)" />
-
-            {/* Flat sage canopy */}
-            <path
-              d={HAND_DRAWN_CANOPY_PATH}
-              fill="var(--canopy-sage)"
-              stroke="#111111"
-              strokeWidth="3.5"
-              strokeLinejoin="round"
-            />
-
-            {/* Hard-edged deeper sage shadow crescent clipped inside */}
-            <g clipPath="url(#canopy-handdrawn-clip)">
-              <path
-                d="M 488 106 C 562 178, 560 332, 438 368 C 328 386, 184 378, 114 342 C 204 352, 354 338, 432 280 C 490 236, 504 160, 488 106 Z"
-                fill="var(--canopy-deep)"
+              <motion.div
+                animate={{ opacity: [0.12, 0.24, 0.12], scale: [1.02, 0.96, 1.02] }}
+                transition={{ duration: 7.5, repeat: Infinity, ease: "easeInOut" }}
+                className="absolute top-[30%] right-[18%] h-36 w-36 rounded-full bg-[#FF6B35]/25 blur-2xl"
               />
-              <path
-                d={HAND_DRAWN_CANOPY_PATH}
-                fill="none"
-                stroke="#111111"
-                strokeWidth="3.5"
-                strokeLinejoin="round"
-              />
-            </g>
 
-            {/* Stage 2+ simple flat blossoms */}
-            {growthStage.index >= 2 && (
-              <g>
-                <circle cx="136" cy="182" r="6" fill="#FF6B35" stroke="#111111" strokeWidth="2" />
-                <circle cx="464" cy="176" r="6" fill="#FFD93D" stroke="#111111" strokeWidth="2" />
-                <circle cx="308" cy="84" r="6" fill="#FF6B35" stroke="#111111" strokeWidth="2" />
-                <circle cx="116" cy="288" r="5.5" fill="#FFD93D" stroke="#111111" strokeWidth="2" />
-                <circle cx="484" cy="288" r="5.5" fill="#FF6B35" stroke="#111111" strokeWidth="2" />
-              </g>
-            )}
-
-            {/* Stage 4+ (Mid-bloom & higher): extra flowers and leaves (no glow, no sparkles) */}
-            {growthStage.index >= 4 && (
-              <g>
-                <circle cx="206" cy="96" r="6" fill="#FFD93D" stroke="#111111" strokeWidth="2" />
-                <circle cx="402" cy="100" r="6" fill="#FF6B35" stroke="#111111" strokeWidth="2" />
-                <circle cx="268" cy="336" r="5.5" fill="#FFD93D" stroke="#111111" strokeWidth="2" />
-                <circle cx="348" cy="332" r="5.5" fill="#FF6B35" stroke="#111111" strokeWidth="2" />
-                <path
-                  d="M88 214 C78 200, 90 186, 106 192 C104 208, 96 216, 88 214 Z"
-                  fill="#9DBF9E"
-                  stroke="#111111"
-                  strokeWidth="2.2"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M512 214 C522 200, 510 186, 494 192 C496 208, 504 216, 512 214 Z"
-                  fill="#9DBF9E"
-                  stroke="#111111"
-                  strokeWidth="2.2"
-                  strokeLinejoin="round"
-                />
-              </g>
-            )}
-          </motion.g>
-
-          {/* Empty state prompt inside canopy */}
-          {confirmedCount === 0 && (
-            <g>
-              <rect
-                x="192"
-                y="196"
-                width="216"
-                height="48"
-                rx="12"
-                fill="#FFF8E7"
-                stroke="#111111"
-                strokeWidth="2.5"
-              />
-              <text
-                x="300"
-                y="225"
-                textAnchor="middle"
-                fill="#111111"
-                fontSize="14"
-                fontWeight="700"
-              >
-                Be the first to drop a gift
-              </text>
-            </g>
+              {AMBIENT_LEAVES.map((leaf, i) => (
+                <div
+                  key={i}
+                  style={
+                    {
+                      left: leaf.left,
+                      "--leaf-dur": leaf.dur,
+                      "--leaf-delay": leaf.delay,
+                    } as React.CSSProperties
+                  }
+                  className="hero-leaf absolute top-6 opacity-75"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                    <path
+                      d="M12 3C18 3 21 9 19 15C17 20 11 22 6 19C3 16 3 10 7 6C9 4 10.5 3 12 3Z"
+                      fill="#7BD389"
+                      stroke="#111"
+                      strokeWidth="1.6"
+                    />
+                  </svg>
+                </div>
+              ))}
+            </div>
           )}
 
-          {/* Interactive Ornaments (48-60px) */}
+          {/* Stage Growth Falling Leaves Burst (no sparkles) */}
           <AnimatePresence>
-            {gifts.map((gift, idx) => {
-              const slotIdx = gift.slot_index ?? idx;
-              const slot = getSlotPosition(slotIdx);
-              const isNew = newlyAddedIds?.has(gift.id);
-              const isSwinging = swingingId === gift.id;
-              const swayDelay = `${(slotIdx % 7) * 0.45}s`;
-              const displayName = gift.is_anonymous ? "Anonymous" : gift.giver_name;
-              const finalScale = slot.scale * ornamentBoost;
-
-              return (
-                <motion.g
-                  key={gift.id}
-                  initial={
-                    isNew
-                      ? { scale: 0.65, y: -110, opacity: 0 }
-                      : { scale: 0.85, y: 0, opacity: 0 }
-                  }
-                  animate={{
-                    scale: finalScale,
-                    y: 0,
-                    opacity: 1,
-                    rotate: isSwinging ? [0, -14, 12, -8, 4, 0] : 0,
-                  }}
-                  exit={{ scale: 0, opacity: 0 }}
-                  transition={
-                    isSwinging
-                      ? { duration: 0.55, ease: "easeInOut" }
-                      : {
-                          type: "spring",
-                          stiffness: 320,
-                          damping: 14,
-                          mass: 0.9,
-                        }
-                  }
-                  style={{
-                    transformOrigin: `${slot.x}px ${slot.y}px`,
-                  }}
-                >
-                  <g
-                    transform={`translate(${slot.x - 27}, ${slot.y - 27})`}
-                    className="cursor-pointer group"
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Gift from ${displayName}. Tap to read wish.`}
-                    onClick={() => handleOrnamentTap(gift)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        handleOrnamentTap(gift);
-                      }
+            {stageBurst && !reducedMotion && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-30 overflow-hidden"
+              >
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <motion.div
+                    key={i}
+                    initial={{
+                      y: -20,
+                      x: `${12 + ((i * 73) % 76)}%`,
+                      rotate: 0,
+                      opacity: 1,
                     }}
+                    animate={{
+                      y: 420,
+                      rotate: i % 2 === 0 ? 180 : -180,
+                      opacity: 0,
+                    }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 1.5, delay: i * 0.06, ease: "easeOut" }}
+                    className="absolute top-8"
                   >
-                    <rect x="-4" y="-4" width="62" height="62" fill="transparent" />
-                    <g
-                      className="ornament-sway transition-transform duration-150 group-hover:scale-110 group-focus-visible:scale-110"
-                      style={{ animationDelay: swayDelay }}
-                    >
-                      {mode === "boxes" ? (
-                        <foreignObject x="-4" y="-4" width="62" height="62">
-                          <div className="flex h-full w-full items-center justify-center">
-                            <GiftBoxSvg quantity={gift.quantity || 1} size={52} />
-                          </div>
-                        </foreignObject>
-                      ) : (
-                        <OrnamentSvg type={gift.ornament_type} size={54} />
-                      )}
-                    </g>
-                  </g>
-                </motion.g>
-              );
-            })}
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                      <path
+                        d="M12 3C18 3 21 9 19 15C17 20 11 22 6 19C3 16 3 10 7 6C9 4 10.5 3 12 3Z"
+                        fill={i % 2 === 0 ? "#7BD389" : "#FF6B35"}
+                        stroke="#111"
+                        strokeWidth="1.6"
+                      />
+                    </svg>
+                  </motion.div>
+                ))}
+              </div>
+            )}
           </AnimatePresence>
-        </svg>
+
+          {/* Interactive Ornaments Layer (percentage positioned inside canopy) */}
+          <div className="absolute inset-0 z-20">
+            <AnimatePresence>
+              {visibleOrnaments.map((gift, idx) => {
+                const slot = gift.slot_index ?? idx;
+                const pos = placements.get(slot);
+                if (!pos) return null;
+                const isNew = newlyAddedIds?.has(gift.id);
+                const isSwinging = swingingId === gift.id;
+                const displayName = gift.is_anonymous
+                  ? "Anonymous"
+                  : gift.giver_name;
+
+                return (
+                  <motion.button
+                    key={gift.id}
+                    type="button"
+                    data-testid="tree-ornament"
+                    data-slot={slot}
+                    data-x={pos.xPct}
+                    data-y={pos.yPct}
+                    aria-label={`Gift from ${displayName}, ${gift.quantity || 1} boxes. Tap to read wish.`}
+                    onClick={() => handleOrnamentTap(gift)}
+                    initial={
+                      reducedMotion
+                        ? { opacity: 1 }
+                        : isNew
+                          ? { y: -44, scale: 0.6, opacity: 0 }
+                          : { scale: 0.9, opacity: 0 }
+                    }
+                    animate={{
+                      y: 0,
+                      scale: 1,
+                      opacity: 1,
+                      rotate: isSwinging
+                        ? [0, -14, 12, -8, 4, 0]
+                        : pos.tiltDeg,
+                    }}
+                    exit={{ scale: 0.5, opacity: 0 }}
+                    transition={
+                      isSwinging
+                        ? { duration: 0.55, ease: "easeInOut" }
+                        : { type: "spring", stiffness: 280, damping: 16 }
+                    }
+                    style={{
+                      left: `${pos.xPct}%`,
+                      top: `${pos.yPct}%`,
+                      transformOrigin: "top center",
+                    }}
+                    className="group absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[#FFE27A]"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`/tree/ornaments/orn-${pos.ornamentNumber}.webp`}
+                      alt=""
+                      width={44}
+                      height={44}
+                      className="h-9 w-9 object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-110 sm:h-11 sm:w-11"
+                    />
+                    {mode === "boxes" && (gift.quantity || 1) > 1 && (
+                      <span className="absolute -right-1.5 -bottom-1 rounded-full border-[1.5px] border-[#111] bg-[#FFE27A] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#111] tabular-nums">
+                        ×{gift.quantity}
+                      </span>
+                    )}
+                  </motion.button>
+                );
+              })}
+            </AnimatePresence>
+          </div>
+
+          {/* Gift Box Pile at Base (max 24 visible boxes + "+N more" chip) */}
+          {visibleBoxes.length > 0 && (
+            <div
+              style={{ top: `${canopyMeta.baseY}%` }}
+              className="pointer-events-none absolute inset-x-4 z-20 flex flex-wrap items-end justify-center gap-1"
+            >
+              {visibleBoxes.map((gift, idx) => {
+                const boxNum = getBoxImageNumber(gift.quantity || 1);
+                return (
+                  <motion.img
+                    key={gift.id}
+                    src={`/tree/boxes/box-${boxNum}.webp`}
+                    alt=""
+                    width={42}
+                    height={42}
+                    initial={reducedMotion ? { opacity: 1 } : { y: -12, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    transition={{
+                      duration: 0.25,
+                      delay: Math.min(idx * 0.02, 0.3),
+                    }}
+                    className="h-8 w-8 object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.4)] sm:h-10 sm:w-10"
+                  />
+                );
+              })}
+              {extraBoxesCount > 0 && (
+                <span className="rounded-full border-[2px] border-[#111] bg-[#FFF6E5] px-2.5 py-1 text-xs font-bold text-[#111] shadow-[2px_2px_0_#111] tabular-nums">
+                  +{extraBoxesCount} more
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Empty state prompt */}
+          {gifts.length === 0 && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center px-4">
+              <div className="rounded-[14px] border-[2px] border-[#111] bg-[#FFF6E5]/95 px-4 py-2 text-xs font-bold text-[#111] shadow-[3px_3px_0_#111]">
+                Be the first to drop a gift box
+              </div>
+            </div>
+          )}
+        </motion.div>
       </div>
     );
   }

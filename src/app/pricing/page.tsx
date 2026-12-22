@@ -67,7 +67,7 @@ export default function PricingPage() {
                   <tr>
                     <td className="p-4 font-bold">Bank payout</td>
                     <td className="p-4 font-body tabular-nums font-bold">1–2 business days</td>
-                    <td className="p-4">Sent via Paystack to your Nigerian bank account.</td>
+                    <td className="p-4">Sent to your Nigerian bank account.</td>
                   </tr>
                 </tbody>
               </table>

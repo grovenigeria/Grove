@@ -31,7 +31,7 @@ const FAQ_GROUPS = [
       {
         num: "03",
         q: "Do my friends need to download an app?",
-        a: "Never. They open your link in any phone browser, pick an ornament, write a wish, and pay via Paystack.",
+        a: "Never. They open your link in any phone browser, pick an ornament, write a wish, and pay securely online.",
       },
       {
         num: "04",
@@ -48,12 +48,12 @@ const FAQ_GROUPS = [
       {
         num: "05",
         q: "What payment methods are supported?",
-        a: "Paystack supports Nigerian debit cards, bank transfers, USSD, and mobile wallets.",
+        a: "We support Nigerian debit cards, bank transfers, USSD, and mobile wallets.",
       },
       {
         num: "06",
         q: "Does Grove store my card details?",
-        a: "No. All payment details are entered directly on Paystack's secure checkout.",
+        a: "No. All payment details are entered directly on our payment processor's secure checkout.",
       },
     ],
   },
@@ -87,7 +87,7 @@ const FAQ_GROUPS = [
       {
         num: "10",
         q: "How do I know a gift is real?",
-        a: "Ornaments only appear after Paystack verifies the payment via server-side webhook.",
+        a: "Ornaments only appear after our server verifies the payment via a signed webhook.",
       },
     ],
   },

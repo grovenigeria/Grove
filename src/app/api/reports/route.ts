@@ -55,8 +55,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const turnstileOk = await verifyTurnstileToken(parsed.data.turnstileToken, ip);
-  if (!turnstileOk) {
+  const turnstile = await verifyTurnstileToken(parsed.data.turnstileToken, ip);
+  if (!turnstile.ok) {
     await logSecurityEvent({
       eventType: "turnstile_failed",
       severity: "medium",

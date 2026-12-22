@@ -38,7 +38,6 @@ function getSurface(path: string): "gift_link" | "marketing" | "app" {
   if (
     path.startsWith("/dashboard") ||
     path.startsWith("/new") ||
-    path.startsWith("/admin") ||
     path.startsWith("/signin") ||
     path.startsWith("/login")
   ) {

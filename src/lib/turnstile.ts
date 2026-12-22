@@ -1,6 +1,9 @@
+import { isSecuritySoftMode } from "@/lib/env";
+
 /**
  * Server-side Cloudflare Turnstile verification.
- * Fails closed in production when TURNSTILE_SECRET_KEY is configured.
+ * When SECURITY_SOFT_MODE=true, missing Turnstile keys log a warning and skip verification.
+ * Otherwise fails closed in production when TURNSTILE_SECRET_KEY is missing.
  */
 export async function verifyTurnstileToken(
   token: string | undefined | null,
@@ -9,15 +12,26 @@ export async function verifyTurnstileToken(
   const secret = process.env.TURNSTILE_SECRET_KEY;
 
   if (!secret) {
+    if (isSecuritySoftMode()) {
+      console.warn(
+        "[Grove Security Soft Mode] TURNSTILE_SECRET_KEY missing; skipping Turnstile verification."
+      );
+      return { ok: true };
+    }
     if (process.env.NODE_ENV === "production") {
       return { ok: false, error: "Turnstile verification is not configured." };
     }
-    // In local dev without Turnstile keys, allow cleanly with console warning
     console.warn("[Grove Turnstile] TURNSTILE_SECRET_KEY missing; skipping in development.");
     return { ok: true };
   }
 
   if (!token) {
+    if (isSecuritySoftMode()) {
+      console.warn(
+        "[Grove Security Soft Mode] Missing Turnstile token; skipping Turnstile check."
+      );
+      return { ok: true };
+    }
     return { ok: false, error: "Please complete the human verification check." };
   }
 

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isAdminEmail } from "@/lib/env";
+import { getVerifiedAdmin } from "@/lib/admin-auth";
+import { isSecuritySoftMode } from "@/lib/env";
 import { sendPayoutPaidEmail, sendPayoutRejectedEmail } from "@/lib/email";
 import { verifySameOrigin } from "@/lib/csrf";
 import { logAuditEvent } from "@/lib/logger";
@@ -10,43 +10,14 @@ import { logAuditEvent } from "@/lib/logger";
 type AdminContext = {
   userId: string;
   email: string;
-  role: "admin" | "support";
+  role: "admin";
+  hasRecentReauth: boolean;
   ip: string;
 };
 
 async function requireAdminContext(req: NextRequest): Promise<AdminContext | null> {
-  const supabase = await createClient();
-  if (!supabase) return null;
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user || !user.email) return null;
-
-  const admin = createAdminClient();
-  if (!admin) return null;
-
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  const isAllowlisted = isAdminEmail(user.email);
-  const role =
-    profile?.role === "admin" || profile?.role === "support"
-      ? profile.role
-      : isAllowlisted
-        ? "admin"
-        : null;
-
-  if (!role) return null;
-
-  // Check MFA when AAL2 is configured on the user's account
-  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (aalData?.nextLevel === "aal2" && aalData.currentLevel !== "aal2") {
-    return null;
-  }
+  const verified = await getVerifiedAdmin();
+  if (!verified) return null;
 
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
@@ -54,9 +25,7 @@ async function requireAdminContext(req: NextRequest): Promise<AdminContext | nul
     "unknown";
 
   return {
-    userId: user.id,
-    email: user.email,
-    role,
+    ...verified,
     ip,
   };
 }
@@ -106,7 +75,7 @@ const adminActionSchema = z.discriminatedUnion("action", [
 export async function GET(req: NextRequest) {
   const ctx = await requireAdminContext(req);
   if (!ctx) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   const admin = createAdminClient();
@@ -195,6 +164,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     role: ctx.role,
     adminEmail: ctx.email,
+    securitySoftMode: isSecuritySoftMode(),
     payouts,
     trees: treesRes.data ?? [],
     gifts: giftsRes.data ?? [],
@@ -217,7 +187,17 @@ export async function PATCH(req: NextRequest) {
 
   const ctx = await requireAdminContext(req);
   if (!ctx) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  if (!ctx.hasRecentReauth) {
+    return NextResponse.json(
+      {
+        error: "Please re-authenticate (within 15 minutes) before performing admin actions.",
+        requiresReauth: true,
+      },
+      { status: 401 }
+    );
   }
 
   const admin = createAdminClient();
@@ -241,19 +221,6 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = parsed.data;
-
-  // Support role is read-only plus freeze/hide/resolve_report
-  const supportAllowed = new Set([
-    "toggle_tree_frozen",
-    "toggle_gift_hidden",
-    "resolve_report",
-  ]);
-  if (ctx.role === "support" && !supportAllowed.has(body.action)) {
-    return NextResponse.json(
-      { error: "Support role cannot perform financial or ban actions." },
-      { status: 403 }
-    );
-  }
 
   if (body.action === "reveal_payout_bank") {
     const { data: payout } = await admin

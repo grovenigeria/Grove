@@ -27,7 +27,7 @@ const FEATURE_ROWS = [
     title: "Live growing tree",
     lines: [
       "Your tree starts sprouting and evolves to Mid-Bloom at 5 gifts and Full Bloom at 10+.",
-      "Every confirmed Paystack gift drops onto the canopy in real time.",
+      "Every confirmed gift drops onto the canopy in real time.",
       "Tap any ornament to swing it and read the wish inside.",
     ],
     bg: "#A8D8EA",

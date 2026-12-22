@@ -78,7 +78,7 @@ export default function ForGroupsPage() {
                 <div className="font-display text-3xl font-extrabold text-[#FF6B35]">03</div>
                 <h2 className="mt-2 font-display text-xl font-extrabold">Zero spreadsheets</h2>
                 <p className="mt-1 text-base font-medium text-[#111]/80">
-                  Paystack confirms every gift automatically and tracks your total in Owner View.
+                  We confirm every gift automatically and track your total in Owner View.
                 </p>
               </div>
             </div>

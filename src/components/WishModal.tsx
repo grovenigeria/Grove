@@ -3,7 +3,6 @@
 import { motion, AnimatePresence } from "framer-motion";
 import type { PublicGift } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
-import { OrnamentSvg } from "./OrnamentSvg";
 
 interface WishModalProps {
   gift: PublicGift | null;
@@ -47,11 +46,18 @@ export function WishModal({ gift, onClose }: WishModalProps) {
 
             <div className="flex items-center gap-4">
               <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[12px] border-[2px] border-[#111] bg-white shadow-[4px_4px_0_#111]">
-                <OrnamentSvg type={gift.ornament_type} size={46} />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`/tree/ornaments/orn-${(((gift.slot_index ?? 0) % 5) + 5) % 5 + 1}.webp`}
+                  alt=""
+                  width={46}
+                  height={46}
+                  className="h-11 w-11 object-contain"
+                />
               </div>
               <div className="min-w-0 pr-8">
                 <p className="text-xs font-bold uppercase tracking-wide text-[#111]/65">
-                  Gift from
+                  Gift from · {gift.quantity || 1} {(gift.quantity || 1) === 1 ? "box" : "boxes"}
                 </p>
                 <h3
                   id="wish-modal-title"

@@ -27,7 +27,7 @@ const HELP_ARTICLES = [
   {
     category: "Gifting",
     title: "How to drop a gift without an account",
-    summary: "Open any Grove link, choose an ornament tier, write your wish, and complete Paystack checkout.",
+    summary: "Open any Grove link, choose an ornament tier, write your wish, and complete secure checkout.",
   },
   {
     category: "Payments & Payouts",
@@ -37,7 +37,7 @@ const HELP_ARTICLES = [
   {
     category: "Payments & Payouts",
     title: "How long bank payouts take",
-    summary: "Request a payout in Owner View. Transfers are processed via Paystack within 1–2 business days.",
+    summary: "Request a payout in Owner View. Transfers are processed to your bank within 1–2 business days.",
   },
   {
     category: "Safety",

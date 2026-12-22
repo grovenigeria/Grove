@@ -1,8 +1,10 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 import { checkRateLimit as memoryRateLimit } from "@/lib/security";
+import { isSecuritySoftMode } from "@/lib/env";
 
 let redisClient: Redis | null = null;
+let warnedMissingRedis = false;
 
 function getRedis(): Redis | null {
   if (redisClient) return redisClient;
@@ -22,6 +24,24 @@ export async function rateLimitSliding(
 ): Promise<{ allowed: boolean; retryAfterSec: number }> {
   const redis = getRedis();
   if (!redis) {
+    if (isSecuritySoftMode()) {
+      if (!warnedMissingRedis) {
+        warnedMissingRedis = true;
+        console.warn(
+          "[Grove Security Soft Mode] Upstash Redis keys missing; using in-memory rate limiter."
+        );
+      }
+      return memoryRateLimit(key, maxRequests, windowSec * 1000);
+    }
+    if (process.env.NODE_ENV === "production") {
+      if (!warnedMissingRedis) {
+        warnedMissingRedis = true;
+        console.warn(
+          "[Grove Security] Upstash Redis keys missing in production; failing closed."
+        );
+      }
+      return { allowed: false, retryAfterSec: 60 };
+    }
     return memoryRateLimit(key, maxRequests, windowSec * 1000);
   }
 

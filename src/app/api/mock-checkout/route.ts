@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
     data: {
       reference: parsed.data.reference,
       status: "success",
+      currency: "NGN",
       amount: parsed.data.amount_kobo,
     },
   });

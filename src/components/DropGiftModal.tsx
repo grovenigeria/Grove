@@ -7,6 +7,7 @@ import { formatNaira } from "@/lib/security";
 import { OrnamentSvg } from "./OrnamentSvg";
 import { GiftBoxSvg } from "./GiftBoxSvg";
 import { TurnstileWidget } from "./TurnstileWidget";
+import { triggerHaptic } from "@/lib/haptics";
 
 interface DropGiftModalProps {
   isOpen: boolean;
@@ -40,6 +41,8 @@ export function DropGiftModal({
   const [giverName, setGiverName] = useState("");
   const [email, setEmail] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
+  const [showOnLeaderboard, setShowOnLeaderboard] = useState(false);
+  const [leaderboardName, setLeaderboardName] = useState("");
   const [message, setMessage] = useState("");
   const [coverFee, setCoverFee] = useState(true);
   const [turnstileToken, setTurnstileToken] = useState("");
@@ -65,7 +68,13 @@ export function DropGiftModal({
     setError(null);
 
     if (!isAnonymous && !giverName.trim()) {
+      triggerHaptic("error");
       setError("Please enter your name or choose to send anonymously.");
+      return;
+    }
+    if (showOnLeaderboard && leaderboardName.trim().length < 2) {
+      triggerHaptic("error");
+      setError("Enter a display name (at least 2 chars) to appear on leaderboards.");
       return;
     }
 
@@ -101,16 +110,19 @@ export function DropGiftModal({
     }
 
     setLoading(true);
+    triggerHaptic("giftSent");
     try {
       const res = await fetch("/api/gifts/init", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           treeId,
-          tierId: mode === "tiers" ? selectedTier?.id : undefined,
-          quantity: mode === "boxes" ? quantity : 1,
+          tierId: effectiveMode === "tiers" ? selectedTier?.id : undefined,
+          quantity: effectiveMode === "boxes" ? quantity : 1,
           giverName: isAnonymous ? "Anonymous" : giverName.trim(),
           isAnonymous,
+          showOnLeaderboard,
+          leaderboardName: showOnLeaderboard ? leaderboardName.trim() : undefined,
           message: message.trim() || undefined,
           giverEmail: email.trim() || undefined,
           coverFee,
@@ -120,6 +132,7 @@ export function DropGiftModal({
 
       const data = await res.json();
       if (!res.ok) {
+        triggerHaptic("error");
         setError(data.error || "Could not start checkout. Please try again.");
         setLoading(false);
         return;
@@ -370,6 +383,35 @@ export function DropGiftModal({
                   />
                 </div>
 
+                {/* Opt-in Leaderboard Privacy Control */}
+                <div className="space-y-2 rounded-[14px] border-[2px] border-[#111]/15 bg-[#FFF6E5] p-3.5">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold">
+                    <input
+                      type="checkbox"
+                      checked={showOnLeaderboard}
+                      onChange={(e) => {
+                        setShowOnLeaderboard(e.target.checked);
+                        if (e.target.checked && !leaderboardName && !isAnonymous && giverName) {
+                          setLeaderboardName(giverName.slice(0, 30));
+                        }
+                      }}
+                      className="h-4 w-4 accent-[#FF6B35]"
+                    />
+                    <span>Show me on leaderboards (box count only, never amounts)</span>
+                  </label>
+                  {showOnLeaderboard && (
+                    <input
+                      type="text"
+                      maxLength={30}
+                      value={leaderboardName}
+                      onChange={(e) => setLeaderboardName(e.target.value)}
+                      placeholder="Display name for leaderboard"
+                      aria-label="Leaderboard display name"
+                      className="w-full rounded-[12px] border-[2px] border-[#111]/25 bg-white px-3 py-2 text-sm focus:border-[#111] focus:outline-none"
+                    />
+                  )}
+                </div>
+
                 {/* Clear amount and fee breakdown */}
                 <div className="space-y-2 rounded-[16px] border-[2px] border-[#111]/15 bg-[#FFF6E5] p-4">
                   <div className="flex items-center justify-between text-sm">
@@ -381,7 +423,7 @@ export function DropGiftModal({
                     <span className="font-semibold tabular-nums">{formatNaira(baseKobo)}</span>
                   </div>
                   <div className="flex items-center justify-between text-sm text-[#111]/75">
-                    <span>Platform & Paystack fee (4%)</span>
+                    <span>Platform & payment fee (4%)</span>
                     <span className="tabular-nums">{formatNaira(feeKobo)}</span>
                   </div>
                   <label className="flex cursor-pointer items-center justify-between border-t border-[#111]/10 pt-2 text-xs font-medium">
@@ -416,7 +458,7 @@ export function DropGiftModal({
                 </button>
 
                 <p className="text-center text-xs text-[#111]/65">
-                  Paid securely via Paystack
+                  Paid securely online
                 </p>
               </form>
             )}

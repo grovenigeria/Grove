@@ -180,6 +180,35 @@ export async function sendNewsletterConfirmEmail(params: {
   });
 }
 
+export async function sendPasswordChangedEmail(params: { email: string }) {
+  await sendViaResend({
+    to: params.email,
+    subject: "Your Grove password was changed",
+    html: wrapGroveHtml(
+      "Password changed",
+      `<p>Your Grove account password was just updated and other active sessions were signed out.</p>
+      <p>If you didn&apos;t make this change, reset your password immediately or reply to this email.</p>`
+    ),
+    text: "Your Grove account password was just updated and other sessions were signed out.",
+  });
+}
+
+export async function sendEmailChangeAlertEmail(params: {
+  oldEmail: string;
+  newEmailMasked: string;
+}) {
+  await sendViaResend({
+    to: params.oldEmail,
+    subject: "Security notice: Email change requested on Grove",
+    html: wrapGroveHtml(
+      "Email change requested",
+      `<p>A request was made to change your Grove account email to <strong>${params.newEmailMasked}</strong>.</p>
+      <p>If this wasn&apos;t you, change your password immediately.</p>`
+    ),
+    text: `A request was made to change your Grove email to ${params.newEmailMasked}.`,
+  });
+}
+
 export async function sendContactNotificationEmail(params: {
   name: string;
   email: string;

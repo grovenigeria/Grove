@@ -19,7 +19,7 @@ const DOORS = [
   },
   {
     title: "Givers",
-    copy: "No app, no login. Tap a friend's link, pick an ornament, and pay via Paystack.",
+    copy: "No app, no login. Tap a friend's link, pick an ornament, and pay securely online.",
     href: "/demo",
     bg: "#E8B4A0",
     slot: "/Hero-hand-gift.png",
@@ -76,7 +76,7 @@ const FAQS = [
   {
     num: "01",
     q: "Do my friends need an app or account?",
-    a: "No. Anyone opens your Grove link in their phone browser, picks an ornament, writes a wish, and pays via Paystack in under 30 seconds.",
+    a: "No. Anyone opens your Grove link in their phone browser, picks an ornament, writes a wish, and pays securely online in under 30 seconds.",
     strip: "#7BD389",
   },
   {

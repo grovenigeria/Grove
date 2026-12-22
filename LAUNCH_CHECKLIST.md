@@ -5,6 +5,7 @@ Set every variable from `.env.example` in Vercel (Production):
 - `NEXT_PUBLIC_APP_URL=https://grove.gifts`
 - `MOCK_PAYMENTS=false`
 - `ALLOW_MOCK_IN_PROD=false`
+- `SECURITY_SOFT_MODE=false` (**Turn off `SECURITY_SOFT_MODE` before real traffic** so missing Turnstile or Upstash keys fail closed)
 - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
 - `PAYSTACK_SECRET_KEY`, `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY`, `PAYSTACK_WEBHOOK_IPS`
 - `ADMIN_EMAILS`, `CRON_SECRET`

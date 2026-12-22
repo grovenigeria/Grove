@@ -17,8 +17,10 @@ npm install
    - `supabase/migrations/0001_init.sql`
    - `supabase/migrations/0002_complete.sql`
    - `supabase/migrations/0003_hardening_and_boxes.sql`
+   - `supabase/migrations/0003_fix_schema.sql`
    - `supabase/migrations/0004_newsletter_double_opt_in.sql`
    - `supabase/seed.sql` (adds the `/demo` tree and sample gifts)
+   - Verify all tables and columns exist with: `npm run check:schema`
 3. In **Authentication → URL Configuration**, add:
    - Site URL: `http://localhost:3000` (or your Vercel domain)
    - Redirect URLs: `http://localhost:3000/auth/callback` and `https://your-domain.com/auth/callback`

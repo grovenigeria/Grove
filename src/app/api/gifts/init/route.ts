@@ -18,6 +18,7 @@ import {
   getPlatformFeePercent,
   isMockPaymentsEnabled,
 } from "@/lib/env";
+import { getPaymentClient } from "@/lib/payments";
 
 const initGiftSchema = z
   .object({
@@ -26,6 +27,8 @@ const initGiftSchema = z
     quantity: z.number().int().min(1).max(100).optional(),
     giverName: z.string().max(40).optional(),
     isAnonymous: z.boolean().default(false),
+    showOnLeaderboard: z.boolean().default(false),
+    leaderboardName: z.string().max(30).optional(),
     message: z.string().max(180).optional(),
     giverEmail: z.string().email().optional().or(z.literal("")),
     coverFee: z.boolean().default(false),
@@ -101,6 +104,8 @@ export async function POST(req: NextRequest) {
     quantity: requestedQty,
     giverName,
     isAnonymous,
+    showOnLeaderboard,
+    leaderboardName,
     message,
     giverEmail,
     coverFee,
@@ -108,8 +113,8 @@ export async function POST(req: NextRequest) {
   } = parsed.data;
 
   // Turnstile verification (required in prod when configured or when card-testing flagged)
-  const turnstileOk = await verifyTurnstileToken(turnstileToken, ip);
-  if (!turnstileOk) {
+  const turnstile = await verifyTurnstileToken(turnstileToken, ip);
+  if (!turnstile.ok) {
     await logSecurityEvent({
       eventType: "turnstile_failed",
       severity: "medium",
@@ -148,6 +153,24 @@ export async function POST(req: NextRequest) {
       { error: "Please keep your name and wish friendly." },
       { status: 400 }
     );
+  }
+
+  let cleanLeaderboardName: string | null = null;
+  if (showOnLeaderboard) {
+    const rawLb = sanitizeUserText(stripUrlsAndScamText(leaderboardName || ""), 30);
+    if (rawLb.length < 2) {
+      return NextResponse.json(
+        { error: "Enter a display name (at least 2 characters) for the leaderboard." },
+        { status: 400 }
+      );
+    }
+    if (containsProfanity(rawLb) || /@/.test(rawLb) || /\d{7,}/.test(rawLb.replace(/\s+/g, ""))) {
+      return NextResponse.json(
+        { error: "Leaderboard names cannot contain emails, phone numbers, or profanity." },
+        { status: 400 }
+      );
+    }
+    cleanLeaderboardName = rawLb;
   }
 
   const admin = createAdminClient();
@@ -240,6 +263,8 @@ export async function POST(req: NextRequest) {
       tier_id: resolvedTierId,
       giver_name: cleanName,
       is_anonymous: isAnonymous,
+      show_on_leaderboard: Boolean(showOnLeaderboard && cleanLeaderboardName),
+      leaderboard_name: cleanLeaderboardName,
       message: cleanMessage,
       amount_kobo: amountKobo,
       unit_amount_kobo: unitAmountKobo,
@@ -279,28 +304,16 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
-  if (!paystackSecret) {
-    return NextResponse.json(
-      { error: "Paystack is not configured. Enable MOCK_PAYMENTS=true for local testing." },
-      { status: 503 }
-    );
-  }
-
   const callbackUrl = `${appUrl}/${tree.slug}?paid=1&ref=${encodeURIComponent(paymentRef)}`;
 
-  const psRes = await fetch("https://api.paystack.co/transaction/initialize", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${paystackSecret}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
+  try {
+    const paymentClient = getPaymentClient();
+    const result = await paymentClient.initializeCheckout({
       email: customerEmail,
-      amount: chargeKobo,
+      amountKobo: chargeKobo,
       currency: "NGN",
       reference: paymentRef,
-      callback_url: callbackUrl,
+      callbackUrl,
       metadata: {
         gift_id: gift.id,
         tree_id: tree.id,
@@ -309,21 +322,17 @@ export async function POST(req: NextRequest) {
         unit_amount_kobo: unitAmountKobo,
         cover_fee: coverFee,
       },
-    }),
-  });
+    });
 
-  const psJson = await psRes.json();
-  if (!psRes.ok || !psJson.status || !psJson.data?.authorization_url) {
+    return NextResponse.json({
+      authorizationUrl: result.authorizationUrl,
+      reference: result.reference,
+      mock: false,
+    });
+  } catch (err) {
     await admin.from("gifts").update({ status: "failed" }).eq("id", gift.id);
-    return NextResponse.json(
-      { error: psJson.message || "Paystack could not initialize checkout." },
-      { status: 502 }
-    );
+    const message = err instanceof Error ? err.message : "Could not initialize checkout.";
+    const status = message.includes("not configured") ? 503 : 502;
+    return NextResponse.json({ error: message }, { status });
   }
-
-  return NextResponse.json({
-    authorizationUrl: psJson.data.authorization_url,
-    reference: paymentRef,
-    mock: false,
-  });
 }

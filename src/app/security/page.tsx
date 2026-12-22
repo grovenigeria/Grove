@@ -8,14 +8,14 @@ import { WavyDivider } from "@/components/WavyDivider";
 export const metadata: Metadata = {
   title: "Security & Trust — Grove",
   description:
-    "How Grove keeps gifts, payments, and personal data safe with Paystack checkout, private amounts, and webhook verification.",
+    "How Grove keeps gifts, payments, and personal data safe with secure online checkout, private amounts, and webhook verification.",
 };
 
 const TRUST_STATEMENTS = [
   {
     num: "01",
-    title: "Payments handled by Paystack",
-    body: "All card, bank transfer, and USSD checkouts run directly through Paystack. Grove never sees or stores card numbers or bank PINs.",
+    title: "Payments handled securely",
+    body: "All card, bank transfer, and USSD checkouts run directly through our payment processor. Grove never sees or stores card numbers or bank PINs.",
   },
   {
     num: "02",
@@ -25,7 +25,7 @@ const TRUST_STATEMENTS = [
   {
     num: "03",
     title: "Server-side webhook verification",
-    body: "An ornament only lands on the tree after Paystack sends a signed webhook confirmation verified against our secret key.",
+    body: "An ornament only lands on the tree after our payment processor sends a signed webhook confirmation verified against our secret key.",
   },
   {
     num: "04",
@@ -35,7 +35,7 @@ const TRUST_STATEMENTS = [
   {
     num: "05",
     title: "Minimal data collected",
-    body: "Givers don't need accounts. Email is optional for Paystack receipts, and user text is sanitized before display.",
+    body: "Givers don't need accounts. Email is optional for payment receipts, and user text is sanitized before display.",
   },
   {
     num: "06",
@@ -45,8 +45,8 @@ const TRUST_STATEMENTS = [
 ];
 
 const VERIFY_STEPS = [
-  { step: "1", label: "Giver pays on Paystack" },
-  { step: "2", label: "Paystack signs webhook" },
+  { step: "1", label: "Giver pays at checkout" },
+  { step: "2", label: "Processor signs webhook" },
   { step: "3", label: "Grove verifies signature" },
   { step: "4", label: "Ornament lands on tree" },
 ];
@@ -63,8 +63,8 @@ export default function SecurityPage() {
                 Real money. Real verification. Zero guesswork.
               </h1>
               <p className="max-w-xl text-lg font-medium text-[#FFF6E5]/85 sm:text-xl">
-                Grove is built on Paystack and server-side verification so every ornament on
-                your tree represents a real confirmed gift.
+                Grove is built on secure online checkout and server-side verification so every
+                ornament on your tree represents a real confirmed gift.
               </p>
             </div>
             <div className="lg:col-span-5">

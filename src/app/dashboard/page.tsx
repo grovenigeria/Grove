@@ -40,8 +40,9 @@ async function DashboardContent() {
 
   const { data: trees } = await admin
     .from("trees")
-    .select("id, slug, title, theme, goal_amount, created_at")
+    .select("id, slug, title, theme, mode, created_at")
     .eq("owner_id", user.id)
+    .is("deleted_at", null)
     .order("created_at", { ascending: false });
 
   const treeIds = (trees ?? []).map((t) => t.id);

@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import confetti from "canvas-confetti";
 import type { PublicGift, PublicTreePayload } from "@/lib/types";
 import { getGrowthStage, getNextGrowthStage } from "@/lib/growth";
+import { isHapticsEnabled, setHapticsEnabled, triggerHaptic } from "@/lib/haptics";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "./ToastProvider";
 import { GiftTree } from "./GiftTree";
@@ -34,8 +36,30 @@ export function PublicTreeView({
   const [copiedShare, setCopiedShare] = useState(false);
   const [newlyAddedIds, setNewlyAddedIds] = useState<Set<string>>(new Set());
   const [shaking, setShaking] = useState(false);
+  const [stageBurst, setStageBurst] = useState(false);
+  const [stageBanner, setStageBanner] = useState<string | null>(null);
+  const [hapticsOn, setHapticsOn] = useState(true);
+  const [topGifters, setTopGifters] = useState<
+    Array<{ rank: number; displayName: string; boxes: number }>
+  >([]);
+  const [shareFormat, setShareFormat] = useState<"og" | "story" | "square">("og");
+  const [sharingImage, setSharingImage] = useState(false);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
   const treeRef = useRef<HTMLDivElement>(null);
+  const prevStageIdxRef = useRef<number>(getGrowthStage(initialPayload.totalBoxes).index);
+
+  useEffect(() => {
+    queueMicrotask(() => setHapticsOn(isHapticsEnabled()));
+  }, []);
+
+  useEffect(() => {
+    fetch(`/api/leaderboard?scope=tree&treeId=${encodeURIComponent(payload.tree.id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.gifters)) setTopGifters(d.gifters);
+      })
+      .catch(() => {});
+  }, [payload.tree.id, payload.totalBoxes]);
 
   const fireConfetti = useCallback(() => {
     if (
@@ -60,6 +84,14 @@ export function PublicTreeView({
       });
       if (res.ok) {
         const fresh: PublicTreePayload = await res.json();
+        const nextStage = getGrowthStage(fresh.totalBoxes);
+        if (nextStage.index > prevStageIdxRef.current) {
+          prevStageIdxRef.current = nextStage.index;
+          setStageBurst(true);
+          setStageBanner(`Your tree reached ${nextStage.name}`);
+          triggerHaptic("stageGrowth");
+          setTimeout(() => setStageBurst(false), 1800);
+        }
         setPayload(fresh);
       }
     } catch {
@@ -115,6 +147,7 @@ export function PublicTreeView({
             setNewlyAddedIds((prev) => new Set(prev).add(row.id!));
             setShaking(true);
             setTimeout(() => setShaking(false), 600);
+            triggerHaptic("giftConfirmed");
             fireConfetti();
             refreshTree();
           } else if (change.eventType === "UPDATE") {
@@ -158,9 +191,52 @@ export function PublicTreeView({
     }));
     setShaking(true);
     setTimeout(() => setShaking(false), 600);
+    triggerHaptic("giftConfirmed");
     fireConfetti();
     if (nextStage.index > prevStage.index) {
-      showToast("Your tree just grew", "success");
+      prevStageIdxRef.current = nextStage.index;
+      setStageBurst(true);
+      setStageBanner(`Your tree reached ${nextStage.name}`);
+      triggerHaptic("stageGrowth");
+      showToast(`Your tree reached ${nextStage.name}`, "success");
+      setTimeout(() => setStageBurst(false), 1800);
+    }
+  }
+
+  async function handleShareSnapshot(mode: "download" | "native") {
+    setSharingImage(true);
+    try {
+      const shareEndpoint = `/api/trees/${payload.tree.slug}/share?format=${shareFormat}`;
+      if (mode === "download") {
+        const a = document.createElement("a");
+        a.href = shareEndpoint;
+        a.download = `grove-${payload.tree.slug}-${shareFormat}.png`;
+        a.click();
+        return;
+      }
+      const res = await fetch(shareEndpoint);
+      const blob = await res.blob();
+      const file = new File([blob], `grove-${payload.tree.slug}-${shareFormat}.png`, {
+        type: "image/png",
+      });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: payload.tree.title,
+          text: `Drop a gift on ${payload.tree.title}`,
+          files: [file],
+        });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `grove-${payload.tree.slug}-${shareFormat}.png`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch {
+      // User cancelled share or network error
+    } finally {
+      setSharingImage(false);
     }
   }
 
@@ -259,21 +335,27 @@ export function PublicTreeView({
           />
         )}
 
-        {/* The Hero Tree drawn directly on the page */}
-        <div className="mx-auto max-w-[560px]">
-          <div className="h-[380px] w-full sm:h-[480px]">
-            <GiftTree
-              ref={treeRef}
-              title={tree.title}
-              theme={tree.theme}
-              mode={tree.mode}
-              totalBoxes={totalBoxes}
-              gifts={gifts}
-              onSelectGift={(g) => setSelectedGift(g)}
-              newlyAddedIds={newlyAddedIds}
-              shaking={shaking}
-            />
+        {/* Stage Growth Banner */}
+        {stageBanner && (
+          <div className="mx-auto max-w-[560px] rounded-[16px] border-[2px] border-[#111] bg-[#7BD389] px-4 py-2.5 text-center text-sm font-bold text-[#111] shadow-[3px_3px_0_#111]">
+            {stageBanner}
           </div>
+        )}
+
+        {/* Realistic Layered Tree */}
+        <div className="mx-auto max-w-[540px]">
+          <GiftTree
+            ref={treeRef}
+            title={tree.title}
+            theme={tree.theme}
+            mode={tree.mode}
+            totalBoxes={totalBoxes}
+            gifts={gifts}
+            onSelectGift={(g) => setSelectedGift(g)}
+            newlyAddedIds={newlyAddedIds}
+            shaking={shaking}
+            stageBurst={stageBurst}
+          />
           <div className="mt-3 text-center">
             <div className="text-sm font-bold">
               {growthStage.name} · {totalBoxes} {totalBoxes === 1 ? "box" : "boxes"}
@@ -290,7 +372,7 @@ export function PublicTreeView({
         </div>
 
         {/* Two equal buttons under the tree, no icons */}
-        <div className="mx-auto grid max-w-[560px] grid-cols-2 gap-3">
+        <div className="mx-auto grid max-w-[540px] grid-cols-2 gap-3">
           <button
             type="button"
             onClick={handleShare}
@@ -308,6 +390,88 @@ export function PublicTreeView({
             Drop a Gift
           </button>
         </div>
+
+        {/* Share Card Snapshot & Haptics Toggle */}
+        <section className="mx-auto max-w-[540px] rounded-[20px] border-[2px] border-[#111] bg-white p-4 text-[#111]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wide text-[#111]/70">
+              Share tree snapshot
+            </span>
+            <div className="flex gap-1.5">
+              {(["og", "story", "square"] as const).map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() => setShareFormat(fmt)}
+                  className={`rounded-[10px] border-[2px] border-[#111] px-2.5 py-1 text-xs font-bold uppercase ${
+                    shareFormat === fmt ? "bg-[#FFE27A]" : "bg-[#FFF6E5]"
+                  }`}
+                >
+                  {fmt}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={sharingImage}
+                onClick={() => void handleShareSnapshot("download")}
+                className="rounded-[12px] border-[2px] border-[#111] bg-[#7BD389] px-3.5 py-2 text-xs font-bold text-[#111]"
+              >
+                Download card
+              </button>
+              <button
+                type="button"
+                disabled={sharingImage}
+                onClick={() => void handleShareSnapshot("native")}
+                className="rounded-[12px] border-[2px] border-[#111] bg-[#FFF6E5] px-3.5 py-2 text-xs font-bold text-[#111]"
+              >
+                Share image
+              </button>
+            </div>
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs font-bold">
+              <input
+                type="checkbox"
+                checked={hapticsOn}
+                onChange={(e) => {
+                  setHapticsOn(e.target.checked);
+                  setHapticsEnabled(e.target.checked);
+                }}
+                className="h-3.5 w-3.5 accent-[#12372A]"
+              />
+              <span>Haptics</span>
+            </label>
+          </div>
+        </section>
+
+        {/* Per-Tree Top Gifters Leaderboard */}
+        {topGifters.length > 0 && (
+          <section className="mx-auto max-w-[540px] rounded-[20px] border-[2px] border-[#111] bg-white p-5 text-[#111]">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-xl text-[#12372A]">Top gifters</h2>
+              <Link href="/leaderboard" className="text-xs font-bold underline">
+                Global leaderboard
+              </Link>
+            </div>
+            <ol className="mt-3 space-y-2">
+              {topGifters.slice(0, 5).map((g) => (
+                <li
+                  key={`${g.rank}-${g.displayName}`}
+                  className="flex items-center justify-between rounded-[12px] bg-[#FFF6E5] px-3.5 py-2 text-sm font-bold"
+                >
+                  <span>
+                    #{g.rank} {g.displayName}
+                  </span>
+                  <span className="tabular-nums">
+                    {g.boxes} {g.boxes === 1 ? "box" : "boxes"}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
 
         <div className="text-center">
           <button

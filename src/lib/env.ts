@@ -1,13 +1,50 @@
 import { z } from "zod";
 
+export type PaymentProviderId = "paystack" | "velvpay" | "mock";
+
+const paymentProviderSchema = z.enum(["paystack", "velvpay", "mock"]);
+
 const prodEnvSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(10),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(10),
-  PAYSTACK_SECRET_KEY: z.string().min(10),
   CRON_SECRET: z.string().min(12),
 });
+
+const paystackEnvSchema = z.object({
+  PAYSTACK_SECRET_KEY: z.string().min(10),
+});
+
+const velvpayEnvSchema = z.object({
+  VELVPAY_PUBLIC_KEY: z.string().min(10),
+  VELVPAY_SECRET_KEY: z.string().min(10),
+  VELVPAY_WEBHOOK_SECRET: z.string().min(10),
+});
+
+export function getPaymentProvider(): PaymentProviderId {
+  const raw = process.env.PAYMENT_PROVIDER?.trim().toLowerCase();
+  if (raw) {
+    const parsed = paymentProviderSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new Error(
+        `Invalid PAYMENT_PROVIDER "${raw}". Expected "paystack", "velvpay", or "mock".`
+      );
+    }
+    return parsed.data;
+  }
+  return process.env.MOCK_PAYMENTS === "true" ? "mock" : "paystack";
+}
+
+/**
+ * Display name for the active payment processor used in legal pages.
+ * Never returns "Velv Pay" until the VelvPay integration is live.
+ */
+export function getPaymentProcessorDisplayName(): string {
+  const provider = getPaymentProvider();
+  if (provider === "paystack") return "Paystack";
+  return "our payment processor";
+}
 
 let envValidated = false;
 
@@ -28,9 +65,11 @@ export function validateRuntimeEnv(): void {
     }
   }
 
+  const provider = getPaymentProvider();
+
   if (process.env.NODE_ENV === "production") {
     if (
-      process.env.MOCK_PAYMENTS === "true" &&
+      (process.env.MOCK_PAYMENTS === "true" || provider === "mock") &&
       process.env.ALLOW_MOCK_IN_PROD !== "true"
     ) {
       throw new Error(
@@ -47,16 +86,37 @@ export function validateRuntimeEnv(): void {
           parsed.error.issues.map((i) => i.path.join(".")).join(", ")
         );
       }
+      if (provider === "paystack") {
+        const ps = paystackEnvSchema.safeParse(process.env);
+        if (!ps.success) {
+          console.warn(
+            "[Grove Env Warning] Missing Paystack variables:",
+            ps.error.issues.map((i) => i.path.join(".")).join(", ")
+          );
+        }
+      } else if (provider === "velvpay") {
+        const vp = velvpayEnvSchema.safeParse(process.env);
+        if (!vp.success) {
+          console.warn(
+            "[Grove Env Warning] Missing VelvPay variables:",
+            vp.error.issues.map((i) => i.path.join(".")).join(", ")
+          );
+        }
+      }
     }
   }
 }
 
 export function isMockPaymentsEnabled(): boolean {
-  return process.env.MOCK_PAYMENTS === "true";
+  return process.env.MOCK_PAYMENTS === "true" || getPaymentProvider() === "mock";
 }
 
 export function isTiersModeEnabled(): boolean {
   return process.env.TIERS_MODE_ENABLED === "true";
+}
+
+export function isSecuritySoftMode(): boolean {
+  return process.env.SECURITY_SOFT_MODE === "true";
 }
 
 export function getPlatformFeePercent(): number {

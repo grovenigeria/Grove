@@ -31,7 +31,7 @@ export default function ForCreatorsPage() {
               </h1>
               <p className="text-lg font-medium leading-relaxed text-[#111]/85 sm:text-xl">
                 Put your Grove link in your bio. Fans pick an ornament, write why they love
-                your work, and pay via Paystack in seconds—no app download needed.
+                your work, and pay securely online in seconds—no app download needed.
               </p>
               <Link
                 href="/new?purpose=support-a-creator"

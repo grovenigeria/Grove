@@ -19,20 +19,29 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
   const router = useRouter();
   const [pathname, setPathname] = useState("");
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [adminHref, setAdminHref] = useState<string | null>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [forOpen, setForOpen] = useState(false);
   const [mobileForOpen, setMobileForOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const accountRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setForOpen(false);
       }
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
     }
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setForOpen(false);
+      if (e.key === "Escape") {
+        setForOpen(false);
+        setAccountMenuOpen(false);
+      }
     }
     document.addEventListener("mousedown", handleOutside);
     document.addEventListener("keydown", handleKey);
@@ -50,11 +59,25 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
     const supabase = createClient();
     if (!supabase) return;
 
+    const syncAccountMenu = (email: string | null) => {
+      setUserEmail(email);
+      if (!email) {
+        setAdminHref(null);
+        return;
+      }
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          setAdminHref(d?.isAdmin && d?.adminHref ? String(d.adminHref) : null);
+        })
+        .catch(() => setAdminHref(null));
+    };
+
     supabase.auth.getUser().then(({ data }) => {
-      setUserEmail(data.user?.email ?? null);
+      syncAccountMenu(data.user?.email ?? null);
     });
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserEmail(session?.user?.email ?? null);
+      syncAccountMenu(session?.user?.email ?? null);
     });
     return () => {
       sub.subscription.unsubscribe();
@@ -194,21 +217,51 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
         {/* Right: Auth + Forest CTA with Tangerine Arrow Badge */}
         <div className="hidden items-center gap-3 lg:flex">
           {userEmail ? (
-            <>
-              <Link
-                href="/dashboard"
-                className="rounded-full border-[2px] border-[#111] bg-white px-4 py-2 text-sm font-bold text-[#111] hover:bg-[#A8D8EA]"
-              >
-                Dashboard
-              </Link>
+            <div ref={accountRef} className="relative">
               <button
                 type="button"
-                onClick={handleSignOut}
-                className="px-2 text-sm font-bold text-[#111]/80 hover:text-[#FF6B35]"
+                onClick={() => setAccountMenuOpen((v) => !v)}
+                aria-expanded={accountMenuOpen}
+                className="inline-flex items-center gap-1.5 rounded-full border-[2px] border-[#111] bg-white px-4 py-2 text-sm font-bold text-[#111] hover:bg-[#A8D8EA]"
               >
-                Sign out
+                <span>Account</span>
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
               </button>
-            </>
+              {accountMenuOpen && (
+                <div className="absolute right-0 top-full z-50 pt-2">
+                  <div className="w-52 rounded-[20px] border-[2px] border-[#111] bg-white p-1.5 shadow-[4px_4px_0_#111]">
+                    <div className="truncate px-3.5 py-1.5 text-xs font-semibold text-[#111]/60">
+                      {userEmail}
+                    </div>
+                    <Link
+                      href="/dashboard"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="block rounded-[14px] px-3.5 py-2 text-sm font-bold text-[#111] hover:bg-[#A8D8EA]"
+                    >
+                      Dashboard
+                    </Link>
+                    {adminHref && (
+                      <Link
+                        href={adminHref}
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="block rounded-[14px] px-3.5 py-2 text-sm font-bold text-[#111] hover:bg-[#FFE27A]"
+                      >
+                        Admin panel
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleSignOut}
+                      className="block w-full rounded-[14px] px-3.5 py-2 text-left text-sm font-bold text-[#FF6B35] hover:bg-[#FFF6E5]"
+                    >
+                      Sign out
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <Link
               href="/login"
@@ -383,13 +436,24 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
                 className="grid grid-cols-2 gap-2.5 border-t-[2px] border-[#111]/10 pt-4"
               >
                 {userEmail ? (
-                  <Link
-                    href="/dashboard"
-                    onClick={() => setMenuOpen(false)}
-                    className="flex min-h-[46px] items-center justify-center rounded-full border-[2px] border-[#111] bg-white text-sm font-bold text-[#111]"
-                  >
-                    Dashboard
-                  </Link>
+                  <>
+                    <Link
+                      href="/dashboard"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex min-h-[46px] items-center justify-center rounded-full border-[2px] border-[#111] bg-white text-sm font-bold text-[#111]"
+                    >
+                      Dashboard
+                    </Link>
+                    {adminHref && (
+                      <Link
+                        href={adminHref}
+                        onClick={() => setMenuOpen(false)}
+                        className="flex min-h-[46px] items-center justify-center rounded-full border-[2px] border-[#111] bg-[#FFE27A] text-sm font-bold text-[#111]"
+                      >
+                        Admin panel
+                      </Link>
+                    )}
+                  </>
                 ) : (
                   <Link
                     href="/login"

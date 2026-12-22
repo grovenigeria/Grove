@@ -23,7 +23,7 @@ const TAGS = [
     id: "creators",
     label: "Creators",
     title: "A tip jar with real notes.",
-    body: "Put one link in your bio. Fans drop an ornament via Paystack and leave a note you keep.",
+    body: "Put one link in your bio. Fans drop an ornament online and leave a note you keep.",
     href: "/for-creators",
     bg: "#FF6B35",
     text: "#111111",

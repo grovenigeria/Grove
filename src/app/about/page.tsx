@@ -44,12 +44,12 @@ const COMMITMENTS = [
   {
     num: "02",
     title: "Zero app or login for givers",
-    body: "Your friends tap your link, pick their gift boxes, write a wish, and pay via Paystack right in their browser.",
+    body: "Your friends tap your link, pick their gift boxes, write a wish, and pay securely right in their browser.",
   },
   {
     num: "03",
-    title: "Paystack-verified from end to end",
-    body: "We never see or store card details. Every confirmed gift is verified via Paystack and recorded in an immutable ledger.",
+    title: "Verified from end to end",
+    body: "We never see or store card details. Every confirmed gift is verified server-side and recorded in an immutable ledger.",
   },
   {
     num: "04",

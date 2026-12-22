@@ -36,7 +36,7 @@ export function Footer() {
               </Link>
               <p className="max-w-sm text-sm font-medium leading-relaxed text-[#FFF6E5]/80">
                 Turn ordinary transfers into ornaments, names, and wishes people keep. Paid
-                securely via Paystack.
+                securely online.
               </p>
               {socialLinks.length > 0 && (
                 <div className="flex flex-wrap gap-2">
@@ -100,7 +100,7 @@ export function Footer() {
 
           {/* Bottom Legal Row */}
           <div className="mt-12 flex flex-col items-start justify-between gap-3 border-t border-[#FFF6E5]/15 pt-6 text-xs font-medium text-[#FFF6E5]/65 sm:flex-row sm:items-center">
-            <p>© 2026 Grove. Paid securely via Paystack • Amounts stay private by default.</p>
+            <p>© 2026 Grove. Paid securely online • Amounts stay private by default.</p>
             <div className="flex flex-wrap gap-5">
               <Link href="/refund-policy" className="hover:text-[#FFF6E5]">Refund Policy</Link>
               <button

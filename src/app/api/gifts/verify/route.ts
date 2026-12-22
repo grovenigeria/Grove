@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isMockPaymentsEnabled } from "@/lib/env";
+import { getPaymentClient } from "@/lib/payments";
 
 /**
  * Fallback verification endpoint called by /[slug]?paid=1&ref=...
- * in case the Paystack webhook is delayed. Idempotent.
+ * in case the payment webhook is delayed. Idempotent.
  */
 export async function GET(req: NextRequest) {
   const ref = req.nextUrl.searchParams.get("ref")?.trim();
@@ -39,37 +40,29 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
-  if (!paystackSecret) {
-    return NextResponse.json({ error: "Paystack not configured" }, { status: 503 });
+  let verifyResult;
+  try {
+    const paymentClient = getPaymentClient();
+    verifyResult = await paymentClient.verifyTransaction(ref);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Payment provider not configured";
+    return NextResponse.json({ error: message }, { status: 503 });
   }
 
-  const verifyRes = await fetch(
-    `https://api.paystack.co/transaction/verify/${encodeURIComponent(ref)}`,
-    {
-      headers: { Authorization: `Bearer ${paystackSecret}` },
-      cache: "no-store",
-    }
-  );
-  const verifyJson = await verifyRes.json();
-  const tx = verifyJson?.data;
-
-  if (!verifyRes.ok || !verifyJson.status || tx?.status !== "success") {
+  if (!verifyResult.verified) {
     return NextResponse.json({
       verified: false,
-      status: tx?.status ?? "pending",
+      status: verifyResult.status,
     });
   }
 
-  const currency = String(tx?.currency ?? "").toUpperCase();
-  const paidAmount = Number(tx?.amount ?? 0);
-  if (currency !== "NGN") {
+  if (verifyResult.currency !== "NGN") {
     return NextResponse.json({ error: "Unsupported currency" }, { status: 400 });
   }
 
   const { error: rpcError } = await admin.rpc("confirm_gift_and_assign_slot", {
     p_payment_ref: ref,
-    p_paid_amount_kobo: paidAmount,
+    p_paid_amount_kobo: verifyResult.amountKobo,
     p_currency: "NGN",
   });
 

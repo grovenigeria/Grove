@@ -26,7 +26,7 @@ const TIMELINE_STEPS = [
   {
     num: "03",
     title: "Friends drop gifts",
-    body: "They pick an ornament, write a wish, and pay via Paystack by card, transfer, or USSD.",
+    body: "They pick an ornament, write a wish, and pay securely by card, transfer, or USSD.",
     slot: "/Tree-growth-2.png",
     bg: "#E8B4A0",
     stage: "Stage 2: Mid-Bloom",
