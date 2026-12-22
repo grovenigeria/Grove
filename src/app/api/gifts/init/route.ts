@@ -6,7 +6,7 @@ import { sanitizeUserText, containsProfanity } from "@/lib/security";
 import { stripUrlsAndScamText } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
 import { verifyTurnstileToken } from "@/lib/turnstile";
-import { hashIp, logAuditEvent, logSecurityEvent } from "@/lib/logger";
+import { hashIp, logAuditEvent, logSecurityEvent, logStructured } from "@/lib/logger";
 import {
   rateLimitSliding,
   checkCardTestingStatus,
@@ -344,8 +344,15 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     await admin.from("gifts").update({ status: "failed" }).eq("id", gift.id);
-    const message = err instanceof Error ? err.message : "Could not initialize checkout.";
-    const status = message.includes("not configured") ? 503 : 502;
-    return NextResponse.json({ error: message }, { status });
+    const rawMessage = err instanceof Error ? err.message : String(err);
+    const isNotConfigured = rawMessage.toLowerCase().includes("not configured");
+    logStructured("error", "gifts_init_provider_error", {
+      reference: paymentRef,
+      error: rawMessage,
+    });
+    return NextResponse.json(
+      { error: "We couldn't start your payment. Please try again in a moment." },
+      { status: isNotConfigured ? 503 : 502 }
+    );
   }
 }

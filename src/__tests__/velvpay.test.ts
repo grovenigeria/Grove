@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 
 // --- Mocks ---
 const mockRpc = vi.fn();
+const mockLogStructured = vi.fn();
 const mockLogSecurityEvent = vi.fn();
 const mockLogAuditEvent = vi.fn();
 const mockRecordPaymentFailure = vi.fn();
@@ -99,7 +100,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 vi.mock("@/lib/logger", () => ({
   hashIp: (ip: string) => `hash_${ip}`,
-  logStructured: vi.fn(),
+  logStructured: (...args: unknown[]) => mockLogStructured(...args),
   logSecurityEvent: (...args: unknown[]) => mockLogSecurityEvent(...args),
   logAuditEvent: (...args: unknown[]) => mockLogAuditEvent(...args),
 }));
@@ -184,7 +185,7 @@ describe("VelvPay integration & webhook security", () => {
     });
     expect(Buffer.from(token, "base64").subarray(0, 8).toString("utf8")).toBe("Salted__");
 
-    global.fetch = vi.fn().mockResolvedValueOnce(
+    const fetchSpy = vi.fn().mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           status: "success",
@@ -193,7 +194,8 @@ describe("VelvPay integration & webhook security", () => {
         }),
         { status: 200 }
       )
-    ) as typeof fetch;
+    );
+    global.fetch = fetchSpy as unknown as typeof fetch;
 
     const result = await velvpayProvider.initializeCheckout({
       email: "tunde@example.com",
@@ -208,6 +210,71 @@ describe("VelvPay integration & webhook security", () => {
       authorizationUrl: "https://velvpay.com/pay/b-xyz",
       reference: "grv_ref_1",
     });
+
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body ?? "{}"));
+    expect(sentBody.contactInfo).toBeUndefined();
+    expect(sentBody.email).toBeUndefined();
+  });
+
+  it("includes contactInfo only when VELVPAY_MERCHANT_PAYER_INFO=true and maps provider errors to a friendly message", async () => {
+    process.env.VELVPAY_MERCHANT_PAYER_INFO = "true";
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "success",
+            link: "https://velvpay.com/pay/b-optin",
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "error",
+            reason: "Merchant-supplied payer information is not enabled",
+          }),
+          { status: 403 }
+        )
+      );
+    global.fetch = fetchSpy as unknown as typeof fetch;
+
+    await velvpayProvider.initializeCheckout({
+      email: "tunde@example.com",
+      amountKobo: 520_000,
+      currency: "NGN",
+      reference: "grv_ref_optin",
+      callbackUrl: "https://www.grove.ng/mrsadeyemi?paid=1&ref=grv_ref_optin",
+      metadata: { tree_slug: "mrsadeyemi", giver_name: "Tunde" },
+    });
+
+    const optInBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body ?? "{}"));
+    expect(optInBody.contactInfo).toEqual({
+      name: "Tunde",
+      emailAddress: "tunde@example.com",
+    });
+
+    await expect(
+      velvpayProvider.initializeCheckout({
+        email: "tunde@example.com",
+        amountKobo: 520_000,
+        currency: "NGN",
+        reference: "grv_ref_err",
+        callbackUrl: "https://www.grove.ng/mrsadeyemi?paid=1&ref=grv_ref_err",
+        metadata: { tree_slug: "mrsadeyemi", giver_name: "Tunde" },
+      })
+    ).rejects.toThrow("We couldn't start your payment. Please try again in a moment.");
+
+    expect(mockLogStructured).toHaveBeenCalledWith(
+      "error",
+      "velvpay_initiate_failed",
+      expect.objectContaining({
+        status: 403,
+        message: "Merchant-supplied payer information is not enabled",
+        reference: "grv_ref_err",
+      })
+    );
   });
 
   it("confirms a valid signed VelvPay webhook after re-verifying with VelvPay API", async () => {

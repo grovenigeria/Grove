@@ -71,6 +71,7 @@ export function getVelvPayConfig() {
     secretKey: process.env.VELVPAY_SECRET_KEY ?? "",
     webhookSecret: process.env.VELVPAY_WEBHOOK_SECRET ?? "",
     encryptionKey: process.env.VELVPAY_ENCRYPTION_KEY || process.env.VELVPAY_SECRET_KEY || "",
+    merchantPayerInfoEnabled: process.env.VELVPAY_MERCHANT_PAYER_INFO === "true",
   };
 }
 

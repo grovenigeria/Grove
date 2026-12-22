@@ -1,5 +1,6 @@
 import { createCipheriv, createHash, randomBytes } from "crypto";
 import { getVelvPayConfig } from "@/lib/env";
+import { logStructured } from "@/lib/logger";
 import type {
   InitializeCheckoutInput,
   InitializeCheckoutResult,
@@ -92,6 +93,7 @@ export const velvpayProvider: PaymentProvider = {
   id: "velvpay",
 
   async initializeCheckout(input: InitializeCheckoutInput): Promise<InitializeCheckoutResult> {
+    const cfg = getVelvPayConfig();
     const { headers, baseUrl } = buildVelvPayHeaders(input.reference, true);
 
     const treeTitle =
@@ -99,26 +101,31 @@ export const velvpayProvider: PaymentProvider = {
         ? `Gift on grove.ng/${input.metadata.tree_slug}`
         : "Grove Gift";
 
+    const payload: Record<string, unknown> = {
+      amount: input.amountKobo,
+      title: treeTitle,
+      description: "Grove gift box checkout",
+      currency: input.currency.toLowerCase(),
+      isNaira: false,
+      chargeCustomer: false,
+      redirectUrl: input.callbackUrl,
+    };
+
+    if (cfg.merchantPayerInfoEnabled) {
+      payload.contactInfo = {
+        name:
+          typeof input.metadata?.giver_name === "string" &&
+          input.metadata.giver_name.trim().length > 0
+            ? input.metadata.giver_name.trim().slice(0, 60)
+            : "Grove Giver",
+        emailAddress: input.email,
+      };
+    }
+
     const res = await fetch(`${baseUrl}/payment/initiate`, {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        amount: input.amountKobo,
-        title: treeTitle,
-        description: "Grove gift box checkout",
-        currency: input.currency.toLowerCase(),
-        isNaira: false,
-        chargeCustomer: false,
-        redirectUrl: input.callbackUrl,
-        contactInfo: {
-          name:
-            typeof input.metadata?.giver_name === "string" &&
-            input.metadata.giver_name.trim().length > 0
-              ? input.metadata.giver_name.trim().slice(0, 60)
-              : "Grove Giver",
-          emailAddress: input.email,
-        },
-      }),
+      body: JSON.stringify(payload),
     });
 
     const json = await res.json().catch(() => ({}));
@@ -129,9 +136,14 @@ export const velvpayProvider: PaymentProvider = {
       json?.authorizationUrl;
 
     if (!res.ok || json?.status === "error" || !authorizationUrl) {
-      throw new Error(
-        json?.reason || json?.msg || json?.message || "VelvPay could not initialize checkout."
-      );
+      const providerMessage =
+        json?.reason || json?.msg || json?.message || "Missing checkout link";
+      logStructured("error", "velvpay_initiate_failed", {
+        status: res.status,
+        message: String(providerMessage),
+        reference: input.reference,
+      });
+      throw new Error("We couldn't start your payment. Please try again in a moment.");
     }
 
     return {
