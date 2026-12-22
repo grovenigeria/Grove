@@ -67,10 +67,9 @@ export interface PlacedOrnament {
  */
 export function computeDeterministicOrnamentPlacements(
   slotIndices: number[],
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _stageNumber?: number
+  stageNumber?: number
 ): Map<number, PlacedOrnament> {
-  const { canopy } = getStageCanopy(5);
+  const { canopy } = getStageCanopy(stageNumber ?? 5);
   const { minX, maxX, minY, maxY } = getBounds(canopy);
 
   // Pre-compute deterministic normalized (u, v) coordinates in [0,1]x[0,1] inside an oval/canopy

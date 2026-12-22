@@ -114,10 +114,11 @@ export function DemoTreeCard({ initialPayload }: DemoTreeCardProps) {
 
       {/* Open tree scene directly on the page (no card frame) */}
       <div className="relative">
-        <div className="h-[380px] w-full lg:h-[480px]">
+        <div className="mx-auto w-full max-w-[440px]">
           <GiftTree
             title={tree.title}
             theme={tree.theme}
+            totalBoxes={payload.totalBoxes}
             gifts={gifts}
             onSelectGift={(g) => setSelectedGift(g)}
             newlyAddedIds={newlyAddedIds}

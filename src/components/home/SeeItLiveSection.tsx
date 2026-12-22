@@ -47,10 +47,11 @@ export function SeeItLiveSection() {
                 6 gifts
               </span>
             </div>
-            <div className="h-[340px] w-full">
+            <div className="mx-auto w-full max-w-[300px]">
               <GiftTree
                 title={DEMO_TREE_PAYLOAD.tree.title}
                 theme={DEMO_TREE_PAYLOAD.tree.theme}
+                totalBoxes={DEMO_TREE_PAYLOAD.totalBoxes}
                 gifts={DEMO_TREE_PAYLOAD.gifts}
                 onSelectGift={(g) => setSelectedGift(g)}
               />
