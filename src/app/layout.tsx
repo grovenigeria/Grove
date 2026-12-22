@@ -95,7 +95,9 @@ export default function RootLayout({
               <AnalyticsTracker />
             </Suspense>
             <MotionProvider>{children}</MotionProvider>
-            <ScrollToTopButton />
+            <Suspense fallback={null}>
+              <ScrollToTopButton />
+            </Suspense>
             <CookieConsentBanner />
           </ToastProvider>
         </PaymentConfigProvider>
