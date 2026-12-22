@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toPng } from "html-to-image";
-import type { GiftTier, OrnamentType, OwnerTreePayload } from "@/lib/types";
+import type { OwnerTreePayload } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
 import { useToast } from "./ToastProvider";
-import { OrnamentSvg } from "./OrnamentSvg";
 
 interface OwnerPanelProps {
   slug: string;
@@ -50,11 +49,8 @@ export function OwnerPanel({
   const [savingSettings, setSavingSettings] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Edit title & tiers state
+  // Edit title state
   const [editTitle, setEditTitle] = useState("");
-  const [editTiers, setEditTiers] = useState<
-    Array<{ label: string; amount_naira: number; ornament_type: OrnamentType }>
-  >([]);
 
   // Bank settings state
   const [bankCode, setBankCode] = useState("058");
@@ -74,13 +70,6 @@ export function OwnerPanel({
         const json: ExtendedOwnerPayload = await ownerRes.json();
         setData(json);
         setEditTitle(json.tree.title);
-        setEditTiers(
-          (json.tiers ?? []).map((t) => ({
-            label: t.label,
-            amount_naira: Math.round(t.amount_kobo / 100),
-            ornament_type: t.ornament_type,
-          }))
-        );
       }
       if (bankRes.ok) {
         const b = await bankRes.json();
@@ -183,25 +172,18 @@ export function OwnerPanel({
     e.preventDefault();
     setSavingSettings(true);
     try {
-      const [tRes, tierRes] = await Promise.all([
-        fetch(`/api/trees/${slug}/owner`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title: editTitle }),
-        }),
-        fetch(`/api/trees/${slug}/owner`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tiers: editTiers }),
-        }),
-      ]);
+      const tRes = await fetch(`/api/trees/${slug}/owner`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: editTitle }),
+      });
 
-      if (tRes.ok && tierRes.ok) {
-        showToast("Tree title & tiers updated.", "success");
+      if (tRes.ok) {
+        showToast("Tree title updated.", "success");
         await fetchOwnerData();
         onVisibilityChanged();
       } else {
-        showToast("Could not save changes.", "error");
+        showToast("Could not save title.", "error");
       }
     } finally {
       setSavingSettings(false);
@@ -475,78 +457,26 @@ export function OwnerPanel({
         </form>
       </div>
 
-      {/* Edit Title & Tiers */}
+      {/* Edit Title */}
       <form
         onSubmit={handleSaveTreeDetails}
         className="space-y-3 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4"
       >
-        <h3 className="font-display text-xl">Edit Title & Tiers</h3>
+        <h3 className="font-display text-xl">Edit Title</h3>
         <input
           type="text"
           required
+          maxLength={60}
           value={editTitle}
           onChange={(e) => setEditTitle(e.target.value)}
           className="nb-input w-full px-3.5 py-2.5 text-sm font-bold"
         />
-        <div className="space-y-2">
-          {editTiers.map((t, idx) => (
-            <div key={idx} className="flex flex-wrap items-center gap-2">
-              <OrnamentSvg type={t.ornament_type} size={28} />
-              <input
-                type="text"
-                required
-                value={t.label}
-                onChange={(e) =>
-                  setEditTiers((prev) =>
-                    prev.map((item, i) =>
-                      i === idx ? { ...item, label: e.target.value } : item
-                    )
-                  )
-                }
-                className="nb-input min-w-[90px] flex-1 px-2.5 py-1.5 text-xs font-bold"
-              />
-              <input
-                type="number"
-                required
-                min={100}
-                step={100}
-                value={t.amount_naira}
-                onChange={(e) =>
-                  setEditTiers((prev) =>
-                    prev.map((item, i) =>
-                      i === idx ? { ...item, amount_naira: Number(e.target.value) } : item
-                    )
-                  )
-                }
-                className="nb-input w-24 px-2.5 py-1.5 font-body tabular-nums text-xs font-bold"
-              />
-              <select
-                value={t.ornament_type}
-                onChange={(e) =>
-                  setEditTiers((prev) =>
-                    prev.map((item, i) =>
-                      i === idx
-                        ? { ...item, ornament_type: e.target.value as OrnamentType }
-                        : item
-                    )
-                  )
-                }
-                className="nb-input px-2 py-1.5 text-xs font-bold"
-              >
-                <option value="leaf">Leaf</option>
-                <option value="lantern">Lantern</option>
-                <option value="fruit">Fruit</option>
-                <option value="heart">Heart</option>
-              </select>
-            </div>
-          ))}
-        </div>
         <button
           type="submit"
           disabled={savingSettings}
           className="nb-btn min-h-[44px] bg-[#7BD389] px-5 text-xs font-bold text-[#111]"
         >
-          {savingSettings ? "Saving..." : "Save Title & Tiers"}
+          {savingSettings ? "Saving..." : "Save Title"}
         </button>
       </form>
 

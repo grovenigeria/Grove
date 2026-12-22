@@ -15,22 +15,9 @@ const patchTreeSchema = z
     include_wishes_on_share: z.boolean().optional(),
     is_active: z.boolean().optional(),
     goal_amount_kobo: z.number().int().min(100000).nullable().optional(),
-    mode: z.enum(["boxes", "tiers"]).optional(),
     max_boxes_per_gift: z.number().int().min(1).max(50).optional(),
     giftId: z.string().uuid().optional(),
     isHidden: z.boolean().optional(),
-    tiers: z
-      .array(
-        z.object({
-          id: z.string().uuid().optional(),
-          label: z.string().min(1).max(30),
-          amount_kobo: z.number().int().min(50000).max(20000000),
-          ornament_type: z.enum(["leaf", "lantern", "fruit", "heart"]),
-        })
-      )
-      .min(1)
-      .max(6)
-      .optional(),
   })
   .strict();
 
@@ -223,33 +210,12 @@ export async function PATCH(
   if (data.goal_amount_kobo !== undefined) {
     updateFields.goal_amount_kobo = data.goal_amount_kobo;
   }
-  if (data.mode) {
-    updateFields.mode = data.mode;
-  }
   if (typeof data.max_boxes_per_gift === "number") {
     updateFields.max_boxes_per_gift = data.max_boxes_per_gift;
   }
 
   if (Object.keys(updateFields).length > 0) {
     await admin.from("trees").update(updateFields).eq("id", tree.id);
-  }
-
-  if (data.tiers && data.tiers.length > 0) {
-    for (let i = 0; i < data.tiers.length; i++) {
-      const t = data.tiers[i];
-      if (t.id) {
-        await admin
-          .from("gift_tiers")
-          .update({
-            label: sanitizeUserText(t.label, 30),
-            amount_kobo: t.amount_kobo,
-            ornament_type: t.ornament_type,
-            sort_order: i,
-          })
-          .eq("id", t.id)
-          .eq("tree_id", tree.id);
-      }
-    }
   }
 
   await logAuditEvent({

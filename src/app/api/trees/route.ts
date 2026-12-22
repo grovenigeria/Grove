@@ -47,6 +47,43 @@ const createTreeSchema = z
   .strict();
 
 export async function GET(req: NextRequest) {
+  if (req.nextUrl.searchParams.get("mine") === "1") {
+    const supabase = await createClient();
+    const admin = createAdminClient();
+    if (!supabase || !admin) {
+      return NextResponse.json({ hasActiveTree: false, username: null });
+    }
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const [treeRes, userRes] = await Promise.all([
+      admin
+        .from("trees")
+        .select("id, slug")
+        .eq("owner_id", user.id)
+        .eq("is_active", true)
+        .is("deleted_at", null)
+        .maybeSingle(),
+      admin
+        .from("users")
+        .select("username")
+        .eq("id", user.id)
+        .maybeSingle(),
+    ]);
+    const metaUsername =
+      typeof user.user_metadata?.username === "string"
+        ? user.user_metadata.username.toLowerCase().trim()
+        : null;
+    return NextResponse.json({
+      hasActiveTree: Boolean(treeRes.data),
+      activeSlug: treeRes.data?.slug ?? null,
+      username: userRes.data?.username ?? metaUsername ?? null,
+    });
+  }
+
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     req.headers.get("x-real-ip") ||

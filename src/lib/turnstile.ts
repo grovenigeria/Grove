@@ -1,4 +1,5 @@
 import { isSecuritySoftMode } from "@/lib/env";
+import { logStructured } from "@/lib/logger";
 
 /**
  * Server-side Cloudflare Turnstile verification.
@@ -13,25 +14,26 @@ export async function verifyTurnstileToken(
 
   if (!secret) {
     if (isSecuritySoftMode()) {
-      console.warn(
-        "[Grove Security Soft Mode] TURNSTILE_SECRET_KEY missing; skipping Turnstile verification."
-      );
+      logStructured("warn", "turnstile_soft_mode_missing_secret", {
+        softMode: true,
+      });
       return { ok: true };
     }
     if (process.env.NODE_ENV === "production") {
+      logStructured("error", "turnstile_missing_secret_prod", {});
       return { ok: false, error: "Turnstile verification is not configured." };
     }
-    console.warn("[Grove Turnstile] TURNSTILE_SECRET_KEY missing; skipping in development.");
     return { ok: true };
   }
 
   if (!token) {
     if (isSecuritySoftMode()) {
-      console.warn(
-        "[Grove Security Soft Mode] Missing Turnstile token; skipping Turnstile check."
-      );
+      logStructured("warn", "turnstile_soft_mode_missing_token", {
+        softMode: true,
+      });
       return { ok: true };
     }
+    logStructured("warn", "turnstile_missing_token", {});
     return { ok: false, error: "Please complete the human verification check." };
   }
 
@@ -39,7 +41,7 @@ export async function verifyTurnstileToken(
     const form = new URLSearchParams();
     form.set("secret", secret);
     form.set("response", token);
-    if (ip) form.set("remoteip", ip);
+    if (ip && ip !== "unknown") form.set("remoteip", ip);
 
     const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST",
@@ -48,10 +50,17 @@ export async function verifyTurnstileToken(
     });
     const json = await res.json();
     if (!json.success) {
+      logStructured("warn", "turnstile_siteverify_failed", {
+        status: res.status,
+        errorCodes: Array.isArray(json["error-codes"]) ? json["error-codes"] : [],
+      });
       return { ok: false, error: "Human verification failed. Please try again." };
     }
     return { ok: true };
-  } catch {
+  } catch (err) {
+    logStructured("error", "turnstile_siteverify_network_error", {
+      error: err instanceof Error ? err.message : "unknown",
+    });
     return { ok: false, error: "Verification service unavailable." };
   }
 }

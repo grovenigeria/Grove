@@ -25,29 +25,36 @@ declare global {
 export function TurnstileWidget({
   onVerify,
   size = "flexible",
+  resetKey = 0,
 }: {
   onVerify: (token: string) => void;
   size?: "normal" | "compact" | "invisible" | "flexible";
+  resetKey?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const widgetIdRef = useRef<string | undefined>(undefined);
+  const onVerifyRef = useRef(onVerify);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+
+  useEffect(() => {
+    onVerifyRef.current = onVerify;
+  }, [onVerify]);
 
   useEffect(() => {
     if (!siteKey || !containerRef.current) return;
 
-    let widgetId: string | undefined;
     const scriptId = "cf-turnstile-script";
 
     const renderWidget = () => {
       if (!window.turnstile || !containerRef.current) return;
       containerRef.current.innerHTML = "";
-      widgetId = window.turnstile.render(containerRef.current, {
+      widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
         size,
         theme: "light",
-        callback: (token) => onVerify(token),
-        "expired-callback": () => onVerify(""),
-        "error-callback": () => onVerify(""),
+        callback: (token) => onVerifyRef.current(token),
+        "expired-callback": () => onVerifyRef.current(""),
+        "error-callback": () => onVerifyRef.current(""),
       });
     };
 
@@ -67,15 +74,28 @@ export function TurnstileWidget({
     }
 
     return () => {
-      if (widgetId && window.turnstile) {
+      if (widgetIdRef.current && window.turnstile) {
         try {
-          window.turnstile.remove(widgetId);
+          window.turnstile.remove(widgetIdRef.current);
         } catch {
           // Ignore unmount cleanup
         }
+        widgetIdRef.current = undefined;
       }
     };
-  }, [siteKey, size, onVerify]);
+  }, [siteKey, size]);
+
+  useEffect(() => {
+    if (resetKey === 0) return;
+    onVerifyRef.current("");
+    if (widgetIdRef.current && window.turnstile) {
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+      } catch {
+        // Ignore reset error
+      }
+    }
+  }, [resetKey]);
 
   if (!siteKey) return null;
 

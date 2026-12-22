@@ -7,6 +7,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Logo } from "@/components/Logo";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { PasswordInput } from "@/components/ui/password-input";
 import { createClient } from "@/lib/supabase/client";
 
 const IS_DEV = process.env.NODE_ENV !== "production";
@@ -624,9 +625,8 @@ function LoginForm() {
                     Forgot password?
                   </Link>
                 </div>
-                <input
+                <PasswordInput
                   id="login-password"
-                  type="password"
                   required
                   autoComplete={isSignUp ? "new-password" : "current-password"}
                   minLength={isSignUp ? 10 : 6}

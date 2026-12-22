@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PasswordInput } from "@/components/ui/password-input";
 import { createClient } from "@/lib/supabase/client";
 
 export function AccountSecurityCard({ currentEmail }: { currentEmail: string }) {
@@ -108,9 +109,9 @@ export function AccountSecurityCard({ currentEmail }: { currentEmail: string }) 
           <label htmlFor="dash-new-pw" className="block text-xs font-bold uppercase">
             Change password (min 10 chars)
           </label>
-          <input
+          <PasswordInput
             id="dash-new-pw"
-            type="password"
+            autoComplete="new-password"
             minLength={10}
             required
             value={newPassword}

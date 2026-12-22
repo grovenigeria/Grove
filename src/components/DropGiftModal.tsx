@@ -49,6 +49,7 @@ export function DropGiftModal({
   const [message, setMessage] = useState("");
   const [coverFee, setCoverFee] = useState(true);
   const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successGift, setSuccessGift] = useState<PublicGift | null>(null);
@@ -141,18 +142,22 @@ export function DropGiftModal({
       const data = await res.json();
       if (!res.ok) {
         triggerHaptic("error");
+        setTurnstileResetKey((k) => k + 1);
         setError(data.error || "Could not start checkout. Please try again.");
         setLoading(false);
         return;
       }
 
       if (data.authorizationUrl) {
+        setTurnstileResetKey((k) => k + 1);
         window.location.href = data.authorizationUrl;
       } else {
+        setTurnstileResetKey((k) => k + 1);
         setError("Missing checkout URL.");
         setLoading(false);
       }
     } catch {
+      setTurnstileResetKey((k) => k + 1);
       setError("Network error. Please try again.");
       setLoading(false);
     }
@@ -454,7 +459,11 @@ export function DropGiftModal({
                   </div>
                 </div>
 
-                <TurnstileWidget onVerify={setTurnstileToken} size="invisible" />
+                <TurnstileWidget
+                  onVerify={setTurnstileToken}
+                  size="flexible"
+                  resetKey={turnstileResetKey}
+                />
 
                 {error && (
                   <div className="rounded-[14px] border-[2px] border-[#FF6B35] bg-[#FF6B35]/10 p-3 text-sm font-semibold text-[#111]">

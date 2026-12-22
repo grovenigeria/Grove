@@ -101,7 +101,6 @@ export async function POST(req: NextRequest) {
 
   const {
     treeId,
-    tierId,
     quantity: requestedQty,
     giverName,
     isAnonymous,
@@ -199,43 +198,19 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Compute server-side unit amount, quantity, and total
-  const treeMode = tree.mode === "tiers" ? "tiers" : "boxes";
-  let quantity = 1;
-  let unitAmountKobo = 0;
-  let resolvedTierId: string | null = tierId ?? null;
-  let ornamentType = "leaf";
-
-  if (treeMode === "boxes") {
-    const maxBoxes = Math.min(tree.max_boxes_per_gift || getMaxBoxesPerGift(), getMaxBoxesPerGift());
-    quantity = requestedQty ?? 1;
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > maxBoxes) {
-      return NextResponse.json(
-        { error: `Choose between 1 and ${maxBoxes} gift boxes.` },
-        { status: 400 }
-      );
-    }
-    unitAmountKobo = FIXED_BOX_PRICE_KOBO;
-    ornamentType = quantity >= 25 ? "heart" : quantity >= 10 ? "fruit" : quantity >= 2 ? "lantern" : "leaf";
-  } else {
-    if (!tierId) {
-      return NextResponse.json({ error: "Please choose an ornament tier." }, { status: 400 });
-    }
-    const { data: tier } = await admin
-      .from("gift_tiers")
-      .select("id, tree_id, amount_kobo, ornament_type")
-      .eq("id", tierId)
-      .eq("tree_id", treeId)
-      .maybeSingle();
-
-    if (!tier) {
-      return NextResponse.json({ error: "Selected gift tier not found." }, { status: 404 });
-    }
-    quantity = 1;
-    unitAmountKobo = Number(tier.amount_kobo);
-    resolvedTierId = tier.id;
-    ornamentType = tier.ornament_type;
+  // Compute server-side unit amount, quantity, and total (fixed ₦1,000 per box)
+  const maxBoxes = Math.min(tree.max_boxes_per_gift || getMaxBoxesPerGift(), getMaxBoxesPerGift());
+  const quantity = requestedQty ?? 1;
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > maxBoxes) {
+    return NextResponse.json(
+      { error: `Choose between 1 and ${maxBoxes} gift boxes.` },
+      { status: 400 }
+    );
   }
+  const unitAmountKobo = FIXED_BOX_PRICE_KOBO;
+  const resolvedTierId: string | null = null;
+  const ornamentType =
+    quantity >= 25 ? "heart" : quantity >= 10 ? "fruit" : quantity >= 2 ? "lantern" : "leaf";
 
   const amountKobo = unitAmountKobo * quantity;
   const minKobo = getMinGiftKobo();

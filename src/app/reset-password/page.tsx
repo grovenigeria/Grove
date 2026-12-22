@@ -7,6 +7,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Logo } from "@/components/Logo";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { PasswordInput } from "@/components/ui/password-input";
 import { createClient } from "@/lib/supabase/client";
 
 const STORAGE_KEY = "grove_reset_flow_v1";
@@ -381,9 +382,8 @@ function ResetPasswordForm() {
               <label htmlFor="new-pw" className="mb-1.5 block text-xs font-bold uppercase">
                 New password
               </label>
-              <input
+              <PasswordInput
                 id="new-pw"
-                type="password"
                 required
                 autoComplete="new-password"
                 minLength={10}
@@ -403,9 +403,8 @@ function ResetPasswordForm() {
               <label htmlFor="confirm-pw" className="mb-1.5 block text-xs font-bold uppercase">
                 Confirm new password
               </label>
-              <input
+              <PasswordInput
                 id="confirm-pw"
-                type="password"
                 required
                 autoComplete="new-password"
                 minLength={10}
