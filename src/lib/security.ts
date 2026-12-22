@@ -59,6 +59,8 @@ export const RESERVED_SLUGS = new Set([
   "dashboard",
   "api",
   "admin",
+  "dev",
+  "leaderboard",
   "icon",
   "apple-icon",
   "opengraph-image",
@@ -85,11 +87,13 @@ export const RESERVED_SLUGS = new Set([
 ]);
 
 /**
- * Validates URL-safe slug (3-40 chars, lowercase alphanumeric + hyphens).
+ * Validates URL-safe slug / username (3-30 chars, lowercase letters, numbers, - and _).
  */
 export function isValidSlug(slug: string): boolean {
-  return /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(slug);
+  return /^[a-z0-9_-]{3,30}$/.test(slug);
 }
+
+export const isValidUsername = isValidSlug;
 
 /**
  * Simple in-memory sliding-window rate limiter for serverless / Node runtimes.

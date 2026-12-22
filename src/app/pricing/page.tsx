@@ -4,6 +4,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { PricingCalculator } from "@/components/PricingCalculator";
 import { WavyDivider } from "@/components/WavyDivider";
+import { PaymentBadge } from "@/components/PaymentBadge";
 
 export const metadata: Metadata = {
   title: "Pricing & Fees — Grove",
@@ -73,13 +74,14 @@ export default function PricingPage() {
               </table>
             </div>
 
-            <div className="mt-10">
+            <div className="mt-10 flex flex-wrap items-center gap-4">
               <Link
                 href="/new"
                 className="nb-btn inline-flex min-h-[52px] items-center justify-center bg-[#FF6B35] px-8 font-bold text-base font-extrabold text-[#111]"
               >
                 Plant a tree for free
               </Link>
+              <PaymentBadge tone="light" />
             </div>
           </div>
         </section>

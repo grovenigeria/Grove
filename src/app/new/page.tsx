@@ -46,7 +46,6 @@ function NewTreeForm() {
   const [slugStatus, setSlugStatus] = useState<"idle" | "checking" | "available" | "taken">("idle");
   const [theme, setTheme] = useState<TreeThemeId>("pop");
   const [mode, setMode] = useState<"boxes" | "tiers">("boxes");
-  const [boxPriceNaira, setBoxPriceNaira] = useState(1000);
   const [maxBoxesPerGift, setMaxBoxesPerGift] = useState(50);
   const [isAmountsPublic, setIsAmountsPublic] = useState(false);
   const [tiers, setTiers] = useState<EditableTier[]>(DEFAULT_TIERS);
@@ -64,6 +63,10 @@ function NewTreeForm() {
     }
     supabase.auth.getUser().then(({ data }) => {
       setIsSignedIn(Boolean(data.user));
+      const metaUser = data.user?.user_metadata?.username;
+      if (typeof metaUser === "string" && metaUser.trim().length >= 3 && !slug) {
+        setSlug(metaUser.trim().toLowerCase());
+      }
       setAuthChecked(true);
     });
   }, []);
@@ -92,7 +95,7 @@ function NewTreeForm() {
   function handleSlugChange(val: string) {
     const formatted = val
       .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "-")
+      .replace(/[^a-z0-9_-]/g, "-")
       .replace(/-+/g, "-");
     setSlug(formatted);
   }
@@ -137,7 +140,6 @@ function NewTreeForm() {
           purpose,
           theme: themeMap[theme] ?? "pop",
           mode: tiersEnabled ? mode : "boxes",
-          boxPriceNaira: Number(boxPriceNaira) || 1000,
           maxBoxesPerGift: Number(maxBoxesPerGift) || 50,
           tiers: tiers.map((t) => ({
             label: t.label,
@@ -241,14 +243,14 @@ function NewTreeForm() {
             </label>
             <div className="flex items-center gap-2">
               <span className="rounded-[12px] border-[2px] border-[#111] bg-[#FFF8E7] px-3 py-3 text-xs font-bold sm:text-sm">
-                grove.gifts/
+                grove.ng/
               </span>
               <input
                 id="tree-slug"
                 type="text"
                 required
                 minLength={3}
-                maxLength={40}
+                maxLength={30}
                 value={slug}
                 onChange={(e) => handleSlugChange(e.target.value)}
                 placeholder="thank-you-mrs-adeyemi"
@@ -355,19 +357,12 @@ function NewTreeForm() {
           {(!tiersEnabled || mode === "boxes") ? (
             <div className="grid gap-4 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="box-price" className="mb-1.5 block text-xs font-bold uppercase">
-                  Price per box (₦500 – ₦50,000)
-                </label>
-                <input
-                  id="box-price"
-                  type="number"
-                  min={500}
-                  max={50000}
-                  step={100}
-                  value={boxPriceNaira}
-                  onChange={(e) => setBoxPriceNaira(Number(e.target.value))}
-                  className="nb-input w-full px-3.5 py-2.5 text-sm font-bold tabular-nums"
-                />
+                <span className="mb-1.5 block text-xs font-bold uppercase">
+                  Price per box
+                </span>
+                <div className="rounded-[12px] border-[2px] border-[#111]/25 bg-white px-3.5 py-2.5 text-sm font-bold tabular-nums">
+                  ₦1,000 fixed per box
+                </div>
               </div>
               <div>
                 <label htmlFor="max-boxes" className="mb-1.5 block text-xs font-bold uppercase">

@@ -6,6 +6,7 @@ import { PublicTreeView } from "@/components/PublicTreeView";
 import { TreeLoadingFallback } from "@/components/TreeLoadingFallback";
 import { getPublicTreePayload } from "@/lib/tree-service";
 import { DEMO_TREE_PAYLOAD } from "@/lib/demo-data";
+import { getPlatformFeePercent } from "@/lib/env";
 
 interface TreePageProps {
   params: Promise<{ slug: string }>;
@@ -60,6 +61,7 @@ async function TreeContent({ params, searchParams }: TreePageProps) {
       justPaid={sp.paid === "1"}
       paymentRef={sp.ref}
       paymentFailed={sp.payment === "failed"}
+      platformFeePercent={getPlatformFeePercent()}
     />
   );
 }

@@ -8,6 +8,7 @@ import { OrnamentSvg } from "./OrnamentSvg";
 import { GiftBoxSvg } from "./GiftBoxSvg";
 import { TurnstileWidget } from "./TurnstileWidget";
 import { triggerHaptic } from "@/lib/haptics";
+import { PaymentBadge } from "./PaymentBadge";
 
 interface DropGiftModalProps {
   isOpen: boolean;
@@ -17,6 +18,7 @@ interface DropGiftModalProps {
   mode?: TreeMode;
   boxPriceKobo?: number;
   maxBoxesPerGift?: number;
+  platformFeePercent?: number;
   tiers: GiftTier[];
   onDemoGiftConfirmed?: (gift: PublicGift) => void;
 }
@@ -31,6 +33,7 @@ export function DropGiftModal({
   mode = "boxes",
   boxPriceKobo = 100000,
   maxBoxesPerGift = 50,
+  platformFeePercent = 4,
   tiers,
   onDemoGiftConfirmed,
 }: DropGiftModalProps) {
@@ -51,9 +54,13 @@ export function DropGiftModal({
   const [successGift, setSuccessGift] = useState<PublicGift | null>(null);
 
   const selectedTier = tiers.find((t) => t.id === selectedTierId) ?? tiers[0];
+  const fixedBoxPriceKobo = 100000;
+  const effectiveBoxPriceKobo = effectiveMode === "boxes" ? fixedBoxPriceKobo : boxPriceKobo;
   const baseKobo =
-    effectiveMode === "boxes" ? boxPriceKobo * quantity : selectedTier?.amount_kobo ?? 0;
-  const feeKobo = Math.round(baseKobo * 0.04);
+    effectiveMode === "boxes"
+      ? effectiveBoxPriceKobo * quantity
+      : selectedTier?.amount_kobo ?? 0;
+  const feeKobo = Math.round((baseKobo * platformFeePercent) / 100);
   const totalChargeKobo = coverFee ? baseKobo + feeKobo : baseKobo;
 
   function handleClose() {
@@ -416,14 +423,14 @@ export function DropGiftModal({
                 <div className="space-y-2 rounded-[16px] border-[2px] border-[#111]/15 bg-[#FFF6E5] p-4">
                   <div className="flex items-center justify-between text-sm">
                     <span>
-                      {mode === "boxes"
-                        ? `${quantity} × ${formatNaira(boxPriceKobo)}`
+                      {effectiveMode === "boxes"
+                        ? `${quantity} × ${formatNaira(effectiveBoxPriceKobo)}`
                         : "Gift amount"}
                     </span>
                     <span className="font-semibold tabular-nums">{formatNaira(baseKobo)}</span>
                   </div>
                   <div className="flex items-center justify-between text-sm text-[#111]/75">
-                    <span>Platform & payment fee (4%)</span>
+                    <span>{`Platform & payment fee (${platformFeePercent}%)`}</span>
                     <span className="tabular-nums">{formatNaira(feeKobo)}</span>
                   </div>
                   <label className="flex cursor-pointer items-center justify-between border-t border-[#111]/10 pt-2 text-xs font-medium">
@@ -457,9 +464,9 @@ export function DropGiftModal({
                   {loading ? "Starting checkout..." : `Pay ${formatNaira(totalChargeKobo)}`}
                 </button>
 
-                <p className="text-center text-xs text-[#111]/65">
-                  Paid securely online
-                </p>
+                <div className="flex justify-center">
+                  <PaymentBadge tone="light" />
+                </div>
               </form>
             )}
           </motion.div>

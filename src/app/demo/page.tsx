@@ -4,6 +4,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { PublicTreeView } from "@/components/PublicTreeView";
 import { DEMO_TREE_PAYLOAD } from "@/lib/demo-data";
+import { getPlatformFeePercent } from "@/lib/env";
 
 export const metadata: Metadata = {
   title: "Live Demo — Thank You, Mrs. Adeyemi | Grove",
@@ -21,7 +22,10 @@ export default function DemoPage() {
           Plant your own tree →
         </Link>
       </div>
-      <PublicTreeView initialPayload={DEMO_TREE_PAYLOAD} />
+      <PublicTreeView
+        initialPayload={DEMO_TREE_PAYLOAD}
+        platformFeePercent={getPlatformFeePercent()}
+      />
       <Footer />
     </div>
   );

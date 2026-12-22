@@ -19,6 +19,7 @@ interface PublicTreeViewProps {
   justPaid?: boolean;
   paymentRef?: string;
   paymentFailed?: boolean;
+  platformFeePercent?: number;
 }
 
 export function PublicTreeView({
@@ -26,6 +27,7 @@ export function PublicTreeView({
   justPaid = false,
   paymentRef,
   paymentFailed = false,
+  platformFeePercent = 4,
 }: PublicTreeViewProps) {
   const { showToast } = useToast();
   const [payload, setPayload] = useState<PublicTreePayload>(initialPayload);
@@ -282,7 +284,7 @@ export function PublicTreeView({
       className="min-h-screen px-4 py-8 sm:py-12"
       style={{ backgroundColor: "var(--bg-cream)", color: "var(--theme-text)" }}
     >
-      <div className="mx-auto max-w-4xl space-y-6">
+      <div className="mx-auto max-w-[540px] space-y-6">
         {tree.slug === "demo" && (
           <div className="fixed bottom-6 right-6 z-40">
             <button
@@ -491,8 +493,9 @@ export function PublicTreeView({
         treeSlug={tree.slug}
         treeId={tree.id}
         mode={tree.mode}
-        boxPriceKobo={tree.box_price_kobo}
+        boxPriceKobo={100000}
         maxBoxesPerGift={tree.max_boxes_per_gift}
+        platformFeePercent={platformFeePercent}
         tiers={tiers}
         onDemoGiftConfirmed={handleDemoGiftConfirmed}
       />

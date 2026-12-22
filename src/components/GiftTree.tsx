@@ -28,12 +28,6 @@ interface GiftTreeProps {
   svgClassName?: string;
 }
 
-const AMBIENT_LEAVES = [
-  { left: "16%", delay: "0s", dur: "7.5s" },
-  { left: "48%", delay: "2.1s", dur: "8.8s" },
-  { left: "78%", delay: "4.2s", dur: "7.9s" },
-];
-
 const GROVE_COMPANIONS = [
   { left: "3%", bottom: "16%", scale: 0.34, src: "/tree/stage-3.webp" },
   { left: "82%", bottom: "16%", scale: 0.36, src: "/tree/stage-3.webp" },
@@ -56,6 +50,20 @@ function getBoxImageNumber(quantity: number): 1 | 2 | 3 | 4 | 5 | 6 {
   if (quantity >= 6) return 3;
   if (quantity >= 2) return 2;
   return 1;
+}
+
+function getBoxClusterOffset(idx: number) {
+  // Deterministic organic cluster around trunk base (50% center), staggered per row
+  const row = Math.floor(idx / 6);
+  const col = idx % 6;
+  const baseAngles = [-26, 24, -14, 12, -3, 30];
+  const rowStagger = row % 2 === 0 ? 0 : 6;
+  const jitterX = ((idx * 19 + row * 7) % 9) - 4;
+  const dx = Math.max(-34, Math.min(34, baseAngles[col] + rowStagger + jitterX));
+  const dy = row * 9 + ((idx * 11) % 7) - 2;
+  const rot = ((idx * 13) % 17) - 8;
+  const z = 10 + row * 6 + ((idx * 3) % 5);
+  return { dx, dy, rot, z };
 }
 
 export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
@@ -157,7 +165,7 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
         ref={ref}
         data-theme={theme}
         data-stage={stage.stageNumber}
-        className={`relative mx-auto aspect-[4/5] w-full max-w-[540px] overflow-hidden rounded-[24px] border-[2.5px] border-[#111] bg-[#12372A] shadow-[6px_6px_0_#111] select-none ${
+        className={`relative mx-auto aspect-[4/5] w-full max-w-[540px] overflow-hidden rounded-[16px] select-none ${
           shaking ? "tree-shake" : ""
         } ${svgClassName}`}
         role="img"
@@ -211,45 +219,22 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
             />
           </AnimatePresence>
 
-          {/* Light Ambient Layer (soft round warm light glows + drifting leaves, no sparkles) */}
+          {/* Light Ambient Layer (soft round warm light glows, no sparkles or stray leaves) */}
           {!reducedMotion && (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
             >
               <motion.div
-                animate={{ opacity: [0.16, 0.3, 0.16], scale: [0.96, 1.04, 0.96] }}
+                animate={{ opacity: [0.14, 0.26, 0.14], scale: [0.96, 1.04, 0.96] }}
                 transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-                className="absolute top-[18%] left-[24%] h-44 w-44 rounded-full bg-[#FFE27A]/35 blur-2xl"
+                className="absolute top-[18%] left-[24%] h-44 w-44 rounded-full bg-[#FFE27A]/30 blur-2xl"
               />
               <motion.div
-                animate={{ opacity: [0.12, 0.24, 0.12], scale: [1.02, 0.96, 1.02] }}
+                animate={{ opacity: [0.1, 0.2, 0.1], scale: [1.02, 0.96, 1.02] }}
                 transition={{ duration: 7.5, repeat: Infinity, ease: "easeInOut" }}
-                className="absolute top-[30%] right-[18%] h-36 w-36 rounded-full bg-[#FF6B35]/25 blur-2xl"
+                className="absolute top-[30%] right-[18%] h-36 w-36 rounded-full bg-[#FF6B35]/20 blur-2xl"
               />
-
-              {AMBIENT_LEAVES.map((leaf, i) => (
-                <div
-                  key={i}
-                  style={
-                    {
-                      left: leaf.left,
-                      "--leaf-dur": leaf.dur,
-                      "--leaf-delay": leaf.delay,
-                    } as React.CSSProperties
-                  }
-                  className="hero-leaf absolute top-6 opacity-75"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                    <path
-                      d="M12 3C18 3 21 9 19 15C17 20 11 22 6 19C3 16 3 10 7 6C9 4 10.5 3 12 3Z"
-                      fill="#7BD389"
-                      stroke="#111"
-                      strokeWidth="1.6"
-                    />
-                  </svg>
-                </div>
-              ))}
             </div>
           )}
 
@@ -349,10 +334,14 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
                       alt=""
                       width={44}
                       height={44}
-                      className="h-9 w-9 object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-110 sm:h-11 sm:w-11"
+                      className={`object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-110 ${
+                        visibleOrnaments.length > 35
+                          ? "h-6 w-6 sm:h-7 sm:w-7"
+                          : "h-8 w-8 sm:h-10 sm:w-10"
+                      }`}
                     />
                     {mode === "boxes" && (gift.quantity || 1) > 1 && (
-                      <span className="absolute -right-1.5 -bottom-1 rounded-full border-[1.5px] border-[#111] bg-[#FFE27A] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#111] tabular-nums">
+                      <span className="absolute -right-1.5 -bottom-1 rounded-full border-[1.5px] border-[#111] bg-[#FFE27A] px-1 py-[1px] text-[9px] leading-none font-bold text-[#111] tabular-nums">
                         ×{gift.quantity}
                       </span>
                     )}
@@ -362,33 +351,41 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
             </AnimatePresence>
           </div>
 
-          {/* Gift Box Pile at Base (max 24 visible boxes + "+N more" chip) */}
+          {/* Gift Box Cluster at Base (max 24 visible boxes + "+N more" chip) */}
           {visibleBoxes.length > 0 && (
             <div
               style={{ top: `${canopyMeta.baseY}%` }}
-              className="pointer-events-none absolute inset-x-4 z-20 flex flex-wrap items-end justify-center gap-1"
+              className="pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center"
             >
-              {visibleBoxes.map((gift, idx) => {
-                const boxNum = getBoxImageNumber(gift.quantity || 1);
-                return (
-                  <motion.img
-                    key={gift.id}
-                    src={`/tree/boxes/box-${boxNum}.webp`}
-                    alt=""
-                    width={42}
-                    height={42}
-                    initial={reducedMotion ? { opacity: 1 } : { y: -12, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    transition={{
-                      duration: 0.25,
-                      delay: Math.min(idx * 0.02, 0.3),
-                    }}
-                    className="h-8 w-8 object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.4)] sm:h-10 sm:w-10"
-                  />
-                );
-              })}
+              <div className="relative h-16 w-[76%]">
+                {visibleBoxes.map((gift, idx) => {
+                  const boxNum = getBoxImageNumber(gift.quantity || 1);
+                  const { dx, dy, rot, z } = getBoxClusterOffset(idx);
+                  return (
+                    <motion.img
+                      key={gift.id}
+                      src={`/tree/boxes/box-${boxNum}.webp`}
+                      alt=""
+                      width={44}
+                      height={44}
+                      initial={reducedMotion ? { opacity: 1 } : { y: -12, opacity: 0 }}
+                      animate={{ y: 0, opacity: 1, rotate: rot }}
+                      transition={{
+                        duration: 0.25,
+                        delay: Math.min(idx * 0.02, 0.3),
+                      }}
+                      style={{
+                        left: `calc(50% + ${dx}%)`,
+                        top: `${dy}px`,
+                        zIndex: z,
+                      }}
+                      className="absolute h-8 w-8 -translate-x-1/2 object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)] sm:h-10 sm:w-10"
+                    />
+                  );
+                })}
+              </div>
               {extraBoxesCount > 0 && (
-                <span className="rounded-full border-[2px] border-[#111] bg-[#FFF6E5] px-2.5 py-1 text-xs font-bold text-[#111] shadow-[2px_2px_0_#111] tabular-nums">
+                <span className="mt-1 rounded-full border-[2px] border-[#111] bg-[#FFF6E5] px-2.5 py-0.5 text-[11px] font-bold text-[#111] shadow-[2px_2px_0_#111] tabular-nums">
                   +{extraBoxesCount} more
                 </span>
               )}

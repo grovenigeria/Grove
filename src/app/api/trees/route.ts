@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { FIXED_BOX_PRICE_KOBO } from "@/lib/env";
 import { isValidSlug, sanitizeUserText } from "@/lib/security";
 import { isBlockedSlugOrTitle } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
@@ -22,8 +23,9 @@ const createTreeSchema = z
     slug: z
       .string()
       .min(3)
-      .max(36)
-      .transform((v) => v.toLowerCase().trim()),
+      .max(30)
+      .transform((v) => v.toLowerCase().trim())
+      .optional(),
     purpose: z
       .enum([
         "thank",
@@ -37,7 +39,7 @@ const createTreeSchema = z
       .default("thank"),
     theme: z.enum(["pop", "calm", "festive"]).default("pop"),
     mode: z.enum(["boxes", "tiers"]).default("boxes"),
-    boxPriceNaira: z.number().int().min(500).max(50000).default(1000),
+    boxPriceNaira: z.number().int().optional(), // ignored; server enforces FIXED_BOX_PRICE_KOBO
     maxBoxesPerGift: z.number().int().min(1).max(50).default(50),
     goalNaira: z.number().int().min(1000).max(50000000).nullable().optional(),
     tiers: z.array(tierInputSchema).min(1).max(6).optional(),
@@ -67,7 +69,9 @@ export async function GET(req: NextRequest) {
   if (!isValidSlug(checkSlug) || blockReason) {
     return NextResponse.json({
       available: false,
-      reason: blockReason ?? "Use 3–36 lowercase letters, numbers, or hyphens.",
+      reason:
+        blockReason ??
+        "Use 3–30 lowercase letters, numbers, hyphens (-), or underscores (_).",
     });
   }
 
@@ -76,14 +80,21 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ available: true, demoCheck: true });
   }
 
-  const { data } = await admin
-    .from("trees")
-    .select("id")
-    .eq("slug", checkSlug)
-    .is("deleted_at", null)
-    .maybeSingle();
+  const [treeRes, userRes] = await Promise.all([
+    admin
+      .from("trees")
+      .select("id")
+      .ilike("slug", checkSlug)
+      .is("deleted_at", null)
+      .maybeSingle(),
+    admin
+      .from("users")
+      .select("id")
+      .ilike("username", checkSlug)
+      .maybeSingle(),
+  ]);
 
-  return NextResponse.json({ available: !data });
+  return NextResponse.json({ available: !treeRes.data && !userRes.data });
 }
 
 export async function POST(req: NextRequest) {
@@ -126,27 +137,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { slug, purpose, theme, mode, boxPriceNaira, maxBoxesPerGift, goalNaira, tiers } =
-    parsed.data;
+  const { purpose, theme, mode, maxBoxesPerGift, goalNaira, tiers } = parsed.data;
   const cleanTitle = sanitizeUserText(parsed.data.title, 60);
-
-  const blockReason = isBlockedSlugOrTitle(slug, cleanTitle);
-  if (!isValidSlug(slug) || blockReason) {
-    return NextResponse.json(
-      { error: blockReason ?? "That tree link is reserved or invalid." },
-      { status: 400 }
-    );
-  }
 
   const admin = createAdminClient();
   if (!admin) {
     return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
   }
 
-  // Check if user is banned
   const { data: userRow } = await admin
     .from("users")
-    .select("is_banned")
+    .select("is_banned, username")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -154,39 +155,90 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Your account cannot create new trees." }, { status: 403 });
   }
 
+  // Enforce one active tree per user
+  const { data: activeTree } = await admin
+    .from("trees")
+    .select("id, slug")
+    .eq("owner_id", user.id)
+    .eq("is_active", true)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (activeTree) {
+    return NextResponse.json(
+      {
+        error: `You already have an active Grove tree (grove.ng/${activeTree.slug}). Each account can have one active tree at a time.`,
+        existingSlug: activeTree.slug,
+      },
+      { status: 409 }
+    );
+  }
+
+  // Determine slug from signup username (or fallback to validated slug for legacy accounts)
+  const metaUsername =
+    typeof user.user_metadata?.username === "string"
+      ? user.user_metadata.username.toLowerCase().trim()
+      : "";
+  const resolvedSlug = (
+    userRow?.username ||
+    metaUsername ||
+    parsed.data.slug ||
+    ""
+  )
+    .toLowerCase()
+    .trim();
+
+  const blockReason = isBlockedSlugOrTitle(resolvedSlug, cleanTitle);
+  if (!isValidSlug(resolvedSlug) || blockReason) {
+    return NextResponse.json(
+      { error: blockReason ?? "Your tree username must be 3–30 lowercase letters, numbers, - or _." },
+      { status: 400 }
+    );
+  }
+
+  const [{ data: existingSlug }, { data: existingUsername }] = await Promise.all([
+    admin
+      .from("trees")
+      .select("id")
+      .ilike("slug", resolvedSlug)
+      .is("deleted_at", null)
+      .maybeSingle(),
+    admin
+      .from("users")
+      .select("id")
+      .ilike("username", resolvedSlug)
+      .neq("id", user.id)
+      .maybeSingle(),
+  ]);
+
+  if (existingSlug || existingUsername) {
+    return NextResponse.json({ error: "That tree link is already taken." }, { status: 409 });
+  }
+
   await admin.from("users").upsert(
     {
       id: user.id,
       email: user.email ?? "",
+      username: userRow?.username || resolvedSlug,
       display_name:
         (user.user_metadata?.full_name as string | undefined) ??
+        resolvedSlug ??
         user.email?.split("@")[0] ??
         "Grove Owner",
     },
     { onConflict: "id" }
   );
 
-  const { data: existingSlug } = await admin
-    .from("trees")
-    .select("id")
-    .eq("slug", slug)
-    .is("deleted_at", null)
-    .maybeSingle();
-
-  if (existingSlug) {
-    return NextResponse.json({ error: "That tree link is already taken." }, { status: 409 });
-  }
-
   const { data: createdTree, error: treeErr } = await admin
     .from("trees")
     .insert({
       owner_id: user.id,
-      slug,
+      slug: resolvedSlug,
       title: cleanTitle,
       purpose,
       theme,
       mode,
-      box_price_kobo: boxPriceNaira * 100,
+      box_price_kobo: FIXED_BOX_PRICE_KOBO,
       max_boxes_per_gift: maxBoxesPerGift,
       goal_amount_kobo: goalNaira ? goalNaira * 100 : null,
       is_amounts_public: false,
@@ -196,6 +248,15 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (treeErr || !createdTree) {
+    if (treeErr?.code === "23505") {
+      return NextResponse.json(
+        {
+          error:
+            "You already have an active Grove tree, or that username is already taken.",
+        },
+        { status: 409 }
+      );
+    }
     return NextResponse.json(
       { error: treeErr?.message || "Could not create tree." },
       { status: 500 }

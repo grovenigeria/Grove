@@ -47,7 +47,7 @@ export function SeeItLiveSection() {
                 6 gifts
               </span>
             </div>
-            <div className="h-[340px] w-full">
+            <div className="w-full overflow-hidden rounded-[16px]">
               <GiftTree
                 title={DEMO_TREE_PAYLOAD.tree.title}
                 theme={DEMO_TREE_PAYLOAD.tree.theme}

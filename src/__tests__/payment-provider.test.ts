@@ -5,6 +5,7 @@ import {
 } from "@/lib/env";
 import { getPaymentClient, velvpayProvider } from "@/lib/payments";
 import { POST as velvpayWebhookPost } from "@/app/api/webhooks/velvpay/route";
+import { getPaymentBadgeContent } from "@/components/PaymentBadge";
 import { NextRequest } from "next/server";
 
 describe("Payment provider selection & VelvPay skeleton", () => {
@@ -82,5 +83,20 @@ describe("Payment provider selection & VelvPay skeleton", () => {
     expect(res.status).toBe(501);
     const json = await res.json();
     expect(json.error).toBe("VelvPay webhook not configured");
+  });
+
+  it("shows Velv Pay badge only when PAYMENT_PROVIDER=velvpay and neutral text otherwise", () => {
+    expect(getPaymentBadgeContent("velvpay")).toEqual({
+      isVelvPay: true,
+      label: "Payments by Velv Pay",
+      logoSrc: "/brand/velvpay-logo.svg",
+    });
+
+    for (const other of ["paystack", "mock"] as const) {
+      const content = getPaymentBadgeContent(other);
+      expect(content.isVelvPay).toBe(false);
+      expect(content.label).toBe("Paid securely online");
+      expect(content.logoSrc).toBeNull();
+    }
   });
 });

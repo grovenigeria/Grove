@@ -159,6 +159,26 @@ export function OwnerPanel({
     }
   }
 
+  async function handleToggleIncludeWishesOnShare() {
+    if (!data) return;
+    const next = !Boolean(data.tree.include_wishes_on_share);
+    const res = await fetch(`/api/trees/${slug}/owner`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ include_wishes_on_share: next }),
+    });
+    if (res.ok) {
+      showToast(
+        next
+          ? "Public wishes will appear on share cards."
+          : "Wishes hidden from share cards.",
+        "info"
+      );
+      await fetchOwnerData();
+      onVisibilityChanged();
+    }
+  }
+
   async function handleSaveTreeDetails(e: React.FormEvent) {
     e.preventDefault();
     setSavingSettings(true);
@@ -367,6 +387,19 @@ export function OwnerPanel({
           type="checkbox"
           checked={tree.is_amounts_public}
           onChange={handleToggleAmountsPublic}
+          className="h-5 w-5 accent-[#12372A]"
+        />
+      </label>
+
+      {/* Include Wishes on Share Cards Toggle (default off) */}
+      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4">
+        <span className="text-sm font-bold">
+          Include wishes on share cards
+        </span>
+        <input
+          type="checkbox"
+          checked={Boolean(tree.include_wishes_on_share)}
+          onChange={handleToggleIncludeWishesOnShare}
           className="h-5 w-5 accent-[#12372A]"
         />
       </label>

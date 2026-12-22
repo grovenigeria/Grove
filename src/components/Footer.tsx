@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { NewsletterStrip } from "@/components/NewsletterStrip";
+import { PaymentBadge } from "@/components/PaymentBadge";
 
 export function Footer() {
   const whatsappNumber = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER?.replace(/\D/g, "");
@@ -100,7 +101,11 @@ export function Footer() {
 
           {/* Bottom Legal Row */}
           <div className="mt-12 flex flex-col items-start justify-between gap-3 border-t border-[#FFF6E5]/15 pt-6 text-xs font-medium text-[#FFF6E5]/65 sm:flex-row sm:items-center">
-            <p>© 2026 Grove. Paid securely online • Amounts stay private by default.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span>© 2026 Grove.</span>
+              <PaymentBadge tone="dark" />
+              <span>• Amounts stay private by default.</span>
+            </div>
             <div className="flex flex-wrap gap-5">
               <Link href="/refund-policy" className="hover:text-[#FFF6E5]">Refund Policy</Link>
               <button

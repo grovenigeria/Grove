@@ -1,26 +1,28 @@
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getPublicTreePayload } from "@/lib/tree-service";
 import { DEMO_TREE_PAYLOAD } from "@/lib/demo-data";
-import { getGrowthStage } from "@/lib/growth";
 import {
-  OG_SIZE,
-  renderDefaultOgImage,
-  renderTreeOgImage,
-} from "@/lib/og-render";
-import type { TreePurpose } from "@/lib/types";
+  renderGenericGroveShareCard,
+  renderTreeShareCard,
+} from "@/lib/share-card";
 
 export const alt = "Grove - Send a gift they can see";
-export const size = OG_SIZE;
+export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-const PURPOSE_LABELS: Record<TreePurpose, string> = {
-  thank: "Thank someone",
-  creator: "Support a creator",
-  group: "Group gift",
-  wedding: "Wedding",
-  festive: "Christmas / Eid",
-  graduation: "Graduation",
-  other: "Gift tree",
-};
+async function getTopOptedInGifter(treeId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  if (!admin) return null;
+  const { data } = await admin.rpc("get_tree_top_gifters", {
+    p_tree_id: treeId,
+    p_limit: 1,
+    p_offset: 0,
+  });
+  if (Array.isArray(data) && data[0]?.display_name) {
+    return `@${String(data[0].display_name).replace(/^@/, "")}`;
+  }
+  return null;
+}
 
 export default async function TreeOgImage({
   params,
@@ -30,19 +32,24 @@ export default async function TreeOgImage({
   const { slug } = await params;
   const payload =
     slug.toLowerCase() === "demo"
-      ? DEMO_TREE_PAYLOAD
+      ? {
+          ...DEMO_TREE_PAYLOAD,
+          tree: { ...DEMO_TREE_PAYLOAD.tree, include_wishes_on_share: true },
+        }
       : await getPublicTreePayload(slug);
 
   if (!payload || !payload.tree.is_active || payload.tree.is_frozen) {
-    return renderDefaultOgImage();
+    return renderGenericGroveShareCard("og");
   }
 
-  const stage = getGrowthStage(payload.totalBoxes);
+  const topGifterHandle =
+    slug.toLowerCase() === "demo"
+      ? "@KEMI_O"
+      : await getTopOptedInGifter(payload.tree.id);
 
-  return renderTreeOgImage({
-    title: payload.tree.title,
-    purposeLabel: PURPOSE_LABELS[payload.tree.purpose] ?? "Gift tree",
-    totalBoxes: payload.totalBoxes,
-    stageName: stage.name,
+  return renderTreeShareCard({
+    payload,
+    format: "og",
+    topGifterHandle,
   });
 }

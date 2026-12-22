@@ -12,6 +12,7 @@ import {
   checkCardTestingStatus,
 } from "@/lib/rate-limit";
 import {
+  FIXED_BOX_PRICE_KOBO,
   getMaxBoxesPerGift,
   getMaxGiftKobo,
   getMinGiftKobo,
@@ -214,7 +215,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    unitAmountKobo = Number(tree.box_price_kobo || 100000);
+    unitAmountKobo = FIXED_BOX_PRICE_KOBO;
     ornamentType = quantity >= 25 ? "heart" : quantity >= 10 ? "fruit" : quantity >= 2 ? "lantern" : "leaf";
   } else {
     if (!tierId) {

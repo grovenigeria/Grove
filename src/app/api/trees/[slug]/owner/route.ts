@@ -12,10 +12,10 @@ const patchTreeSchema = z
     action: z.enum(["update_tree", "toggle_gift_hidden"]).default("update_tree"),
     title: z.string().min(3).max(60).optional(),
     is_amounts_public: z.boolean().optional(),
+    include_wishes_on_share: z.boolean().optional(),
     is_active: z.boolean().optional(),
     goal_amount_kobo: z.number().int().min(100000).nullable().optional(),
     mode: z.enum(["boxes", "tiers"]).optional(),
-    box_price_kobo: z.number().int().min(50000).max(5000000).optional(),
     max_boxes_per_gift: z.number().int().min(1).max(50).optional(),
     giftId: z.string().uuid().optional(),
     isHidden: z.boolean().optional(),
@@ -214,6 +214,9 @@ export async function PATCH(
   if (typeof data.is_amounts_public === "boolean") {
     updateFields.is_amounts_public = data.is_amounts_public;
   }
+  if (typeof data.include_wishes_on_share === "boolean") {
+    updateFields.include_wishes_on_share = data.include_wishes_on_share;
+  }
   if (typeof data.is_active === "boolean") {
     updateFields.is_active = data.is_active;
   }
@@ -222,9 +225,6 @@ export async function PATCH(
   }
   if (data.mode) {
     updateFields.mode = data.mode;
-  }
-  if (typeof data.box_price_kobo === "number") {
-    updateFields.box_price_kobo = data.box_price_kobo;
   }
   if (typeof data.max_boxes_per_gift === "number") {
     updateFields.max_boxes_per_gift = data.max_boxes_per_gift;

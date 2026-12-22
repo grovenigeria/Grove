@@ -10,15 +10,21 @@ vi.mock("@/lib/supabase/admin", () => ({
 import { GET as leaderboardGet } from "@/app/api/leaderboard/route";
 
 describe("Deterministic ornament placement & growth stages", () => {
-  it("produces identical coordinates across calls and across stage changes", () => {
+  it("produces deterministic coordinates per stage and keeps ornaments inside stage canopy", () => {
     const slots = [0, 1, 2, 3, 4, 5];
-    const stage1 = computeDeterministicOrnamentPlacements(slots, 1);
+    const stage3 = computeDeterministicOrnamentPlacements(slots, 3);
     const stage8 = computeDeterministicOrnamentPlacements(slots, 8);
     const stage8Again = computeDeterministicOrnamentPlacements(slots, 8);
 
     for (const s of slots) {
-      expect(stage1.get(s)).toEqual(stage8.get(s));
       expect(stage8.get(s)).toEqual(stage8Again.get(s));
+      const p3 = stage3.get(s)!;
+      const p8 = stage8.get(s)!;
+      // Stage 3 sapling canopy sits lower/narrower than stage 8 grand canopy
+      expect(p3.yPct).toBeGreaterThanOrEqual(24);
+      expect(p3.yPct).toBeLessThanOrEqual(46);
+      expect(p8.yPct).toBeGreaterThanOrEqual(14);
+      expect(p8.yPct).toBeLessThanOrEqual(47);
     }
   });
 

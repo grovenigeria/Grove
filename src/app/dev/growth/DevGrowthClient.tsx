@@ -6,7 +6,7 @@ import { getGrowthStage, getNextGrowthStage } from "@/lib/growth";
 import { triggerHaptic } from "@/lib/haptics";
 import type { PublicGift } from "@/lib/types";
 
-const PRESET_COUNTS = [0, 1, 5, 15, 30, 60, 120, 250, 1000, 100000];
+const PRESET_COUNTS = [0, 1, 5, 6, 15, 30, 40, 60, 120, 250, 1000, 100000];
 const BASE_TS = Date.parse("2026-12-20T12:00:00.000Z");
 
 export default function DevGrowthClient() {

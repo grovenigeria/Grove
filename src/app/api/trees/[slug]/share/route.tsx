@@ -1,39 +1,76 @@
-import { readFileSync } from "fs";
-import path from "path";
 import { NextRequest } from "next/server";
-import { ImageResponse } from "next/og";
-import sharp from "sharp";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getPublicTreePayload } from "@/lib/tree-service";
 import { DEMO_TREE_PAYLOAD } from "@/lib/demo-data";
-import { getGrowthStage } from "@/lib/growth";
-import { computeDeterministicOrnamentPlacements } from "@/lib/tree-placement";
+import {
+  renderGenericGroveShareCard,
+  renderTreeShareCard,
+  type ShareCardFormat,
+} from "@/lib/share-card";
+import type { PublicGift, PublicTreePayload } from "@/lib/types";
 
-const FORMATS = {
-  og: { width: 1200, height: 630 },
-  story: { width: 1080, height: 1920 },
-  square: { width: 1080, height: 1080 },
-} as const;
-
-let cachedFont: Buffer | null = null;
-const pngDataUriCache = new Map<string, string>();
-
-function getFont(): Buffer {
-  if (!cachedFont) {
-    cachedFont = readFileSync(
-      path.join(process.cwd(), "src", "assets", "Caprasimo-Regular.ttf")
-    );
+function buildSimulatedDemoPayload(
+  base: PublicTreePayload,
+  boxCount: number,
+  includeWishes: boolean
+): PublicTreePayload {
+  if (boxCount <= 0) {
+    return {
+      ...base,
+      tree: { ...base.tree, include_wishes_on_share: includeWishes },
+      gifts: [],
+      giftCount: 0,
+      totalBoxes: 0,
+    };
   }
-  return cachedFont;
+  const ornamentCount = Math.min(60, Math.max(1, Math.ceil(boxCount / 5)));
+  const avgQty = Math.max(1, Math.floor(boxCount / ornamentCount));
+  const sampleWishes = [
+    { name: "Tunde", msg: "Congratulations Ma! Your content inspires me every day!" },
+    { name: "Funmi", msg: "So happy to drop a gift box! Keep growing!" },
+    { name: "Amaka", msg: "Thank you for everything you do for us." },
+    { name: "Chidi", msg: "Rooting for you always!" },
+  ];
+  const baseTs = Date.parse("2026-12-20T12:00:00.000Z");
+  const gifts: PublicGift[] = Array.from({ length: ornamentCount }).map((_, idx) => {
+    const sample = sampleWishes[idx % sampleWishes.length];
+    return {
+      id: `sim-share-${idx}`,
+      tree_id: base.tree.id,
+      tier_id: null,
+      giver_name: sample.name,
+      is_anonymous: false,
+      message: sample.msg,
+      ornament_type: "leaf",
+      quantity:
+        idx === 0 ? Math.max(1, boxCount - avgQty * (ornamentCount - 1)) : avgQty,
+      slot_index: idx,
+      is_hidden: false,
+      created_at: new Date(baseTs - idx * 60_000).toISOString(),
+    };
+  });
+
+  return {
+    ...base,
+    tree: { ...base.tree, include_wishes_on_share: includeWishes },
+    gifts,
+    giftCount: gifts.length,
+    totalBoxes: boxCount,
+  };
 }
 
-async function getPngDataUri(relPath: string): Promise<string> {
-  const existing = pngDataUriCache.get(relPath);
-  if (existing) return existing;
-  const fullPath = path.join(process.cwd(), "public", relPath);
-  const pngBuf = await sharp(fullPath).png().toBuffer();
-  const uri = `data:image/png;base64,${pngBuf.toString("base64")}`;
-  pngDataUriCache.set(relPath, uri);
-  return uri;
+async function getTopOptedInGifter(treeId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  if (!admin) return null;
+  const { data } = await admin.rpc("get_tree_top_gifters", {
+    p_tree_id: treeId,
+    p_limit: 1,
+    p_offset: 0,
+  });
+  if (Array.isArray(data) && data[0]?.display_name) {
+    return `@${String(data[0].display_name).replace(/^@/, "")}`;
+  }
+  return null;
 }
 
 export async function GET(
@@ -42,167 +79,55 @@ export async function GET(
 ) {
   const { slug } = await context.params;
   const fmtParam = req.nextUrl.searchParams.get("format");
-  const formatKey: keyof typeof FORMATS =
+  const format: ShareCardFormat =
     fmtParam === "story" || fmtParam === "square" ? fmtParam : "og";
-  const { width, height } = FORMATS[formatKey];
 
-  const payload =
+  // Test overrides for Playwright verification (only in non-prod or when mock payments is enabled)
+  const allowSim =
+    process.env.NODE_ENV !== "production" ||
+    process.env.MOCK_PAYMENTS === "true";
+  const simBoxesRaw = allowSim ? req.nextUrl.searchParams.get("simBoxes") : null;
+  const simBanned = allowSim && req.nextUrl.searchParams.get("simBanned") === "1";
+  const simWishes = allowSim && req.nextUrl.searchParams.get("simWishes") === "1";
+
+  if (simBanned) {
+    return renderGenericGroveShareCard(format);
+  }
+
+  let payload =
     slug.toLowerCase() === "demo"
-      ? DEMO_TREE_PAYLOAD
+      ? {
+          ...DEMO_TREE_PAYLOAD,
+          tree: { ...DEMO_TREE_PAYLOAD.tree, include_wishes_on_share: true },
+        }
       : await getPublicTreePayload(slug);
 
   if (!payload || !payload.tree.is_active || payload.tree.is_frozen) {
-    return new Response("Not found", { status: 404 });
+    return renderGenericGroveShareCard(format);
   }
 
-  const stage = getGrowthStage(payload.totalBoxes);
-  const ornamentBucket = Math.floor(payload.gifts.length / 5);
-  const cacheTag = `"${payload.tree.id}-s${stage.stageNumber}-b${ornamentBucket}-${formatKey}"`;
+  let topGifterHandle: string | null = null;
+  if (slug.toLowerCase() === "demo") {
+    topGifterHandle = "@KEMI_O";
+  } else {
+    topGifterHandle = await getTopOptedInGifter(payload.tree.id);
+  }
 
-  const stageDataUri = await getPngDataUri(`tree/stage-${stage.stageNumber}.webp`);
-  const ornUris = await Promise.all(
-    [1, 2, 3, 4, 5].map((n) => getPngDataUri(`tree/ornaments/orn-${n}.webp`))
-  );
-
-  const visibleGifts = payload.gifts.slice(0, 40);
-  const placements = computeDeterministicOrnamentPlacements(
-    visibleGifts.map((g, i) => g.slot_index ?? i),
-    stage.stageNumber
-  );
-
-  const treeBoxW = formatKey === "og" ? 440 : formatKey === "square" ? 620 : 820;
-  const treeBoxH = Math.round((treeBoxW * 5) / 4);
-
-  const fontData = getFont();
-  const isVertical = formatKey !== "og";
-
-  return new ImageResponse(
-    (
-      <div
-        style={{
-          width: "100%",
-          height: "100%",
-          display: "flex",
-          flexDirection: isVertical ? "column" : "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          backgroundColor: "#12372A",
-          padding: formatKey === "story" ? "84px 64px" : "56px 60px",
-          color: "#FFF6E5",
-        }}
-      >
-        {/* Text Block */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "center",
-            gap: "20px",
-            width: isVertical ? "100%" : "580px",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-            <div
-              style={{
-                display: "flex",
-                backgroundColor: "#7BD389",
-                color: "#111111",
-                border: "2.5px solid #111111",
-                borderRadius: "999px",
-                padding: "8px 20px",
-                fontSize: "22px",
-                fontWeight: 700,
-              }}
-            >
-              {`${stage.name} · ${payload.totalBoxes} ${
-                payload.totalBoxes === 1 ? "box" : "boxes"
-              }`}
-            </div>
-          </div>
-
-          <div
-            style={{
-              fontFamily: "Caprasimo",
-              fontSize: formatKey === "story" ? "64px" : "54px",
-              lineHeight: 1.06,
-              color: "#FFF6E5",
-            }}
-          >
-            {payload.tree.title}
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              fontSize: "28px",
-              fontWeight: 700,
-              color: "#FFE27A",
-            }}
-          >
-            {`grove.ng/${payload.tree.slug}`}
-          </div>
-        </div>
-
-        {/* Realistic Stage Tree + Deterministic Ornaments */}
-        <div
-          style={{
-            position: "relative",
-            display: "flex",
-            width: `${treeBoxW}px`,
-            height: `${treeBoxH}px`,
-            borderRadius: "28px",
-            overflow: "hidden",
-            border: "4px solid #111111",
-          }}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={stageDataUri}
-            alt=""
-            width={treeBoxW}
-            height={treeBoxH}
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-          />
-          {visibleGifts.map((gift, idx) => {
-            const slot = gift.slot_index ?? idx;
-            const pos = placements.get(slot);
-            if (!pos) return null;
-            const ornSrc = ornUris[pos.ornamentNumber - 1];
-            const size = formatKey === "og" ? 28 : 38;
-            return (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                key={gift.id}
-                src={ornSrc}
-                alt=""
-                width={size}
-                height={size}
-                style={{
-                  position: "absolute",
-                  left: `${Math.round((pos.xPct / 100) * treeBoxW - size / 2)}px`,
-                  top: `${Math.round((pos.yPct / 100) * treeBoxH - size / 2)}px`,
-                }}
-              />
-            );
-          })}
-        </div>
-      </div>
-    ),
-    {
-      width,
-      height,
-      headers: {
-        "Cache-Control": "public, max-age=300, s-maxage=300",
-        ETag: cacheTag,
-      },
-      fonts: [
-        {
-          name: "Caprasimo",
-          data: fontData,
-          style: "normal",
-          weight: 400,
-        },
-      ],
+  if (simBoxesRaw !== null) {
+    const parsedBoxes = Math.max(0, Number(simBoxesRaw) || 0);
+    payload = buildSimulatedDemoPayload(
+      payload,
+      parsedBoxes,
+      simWishes || Boolean(payload.tree.include_wishes_on_share)
+    );
+    if (parsedBoxes === 0) {
+      topGifterHandle = null;
     }
-  );
+  }
+
+  return renderTreeShareCard({
+    payload,
+    format,
+    topGifterHandle,
+  });
 }

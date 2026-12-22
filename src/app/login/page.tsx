@@ -24,6 +24,11 @@ function LoginForm() {
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const [isSignUp, setIsSignUp] = useState(wantsSignUp);
+  const [username, setUsername] = useState("");
+  const [usernameStatus, setUsernameStatus] = useState<
+    "idle" | "checking" | "available" | "taken"
+  >("idle");
+  const [usernameReason, setUsernameReason] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [failureCount, setFailureCount] = useState(0);
@@ -37,6 +42,30 @@ function LoginForm() {
     const t = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => clearTimeout(t);
   }, [resendCooldown]);
+
+  useEffect(() => {
+    if (!isSignUp) return;
+    const clean = username.trim().toLowerCase();
+    if (clean.length < 3) {
+      queueMicrotask(() => {
+        setUsernameStatus("idle");
+        setUsernameReason(null);
+      });
+      return;
+    }
+    queueMicrotask(() => setUsernameStatus("checking"));
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/auth/username?check=${encodeURIComponent(clean)}`);
+        const data = await res.json();
+        setUsernameStatus(data.available ? "available" : "taken");
+        setUsernameReason(data.reason ?? null);
+      } catch {
+        setUsernameStatus("idle");
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [isSignUp, username]);
 
   const verifyCode = useCallback(
     async (tokenValue: string) => {
@@ -84,6 +113,14 @@ function LoginForm() {
             setError("Incorrect 6-digit code. Please check and try again.");
           }
           return;
+        }
+
+        if (verifyFlow === "signup" && username.trim().length >= 3) {
+          await fetch("/api/auth/username", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: username.trim().toLowerCase() }),
+          }).catch(() => {});
         }
 
         router.push(redirectTo);
@@ -209,9 +246,22 @@ function LoginForm() {
     setError(null);
     setMessage(null);
 
-    if (mode === "password" && isSignUp && password.length < 10) {
-      setError("Use at least 10 characters for your password.");
-      return;
+    if (mode === "password" && isSignUp) {
+      const cleanU = username.trim().toLowerCase();
+      if (!/^[a-z0-9_-]{3,30}$/.test(cleanU)) {
+        setError(
+          "Username must be 3–30 lowercase letters, numbers, hyphens (-), or underscores (_)."
+        );
+        return;
+      }
+      if (usernameStatus === "taken") {
+        setError(usernameReason || "That username is already taken or reserved.");
+        return;
+      }
+      if (password.length < 10) {
+        setError("Use at least 10 characters for your password.");
+        return;
+      }
     }
 
     const supabase = createClient();
@@ -248,9 +298,13 @@ function LoginForm() {
         setVerifyFlow("none");
         router.push("/reset-password");
       } else if (isSignUp) {
+        const cleanU = username.trim().toLowerCase();
         const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
           email: email.trim(),
           password,
+          options: {
+            data: { username: cleanU },
+          },
         });
         if (signUpErr) {
           const lower = signUpErr.message.toLowerCase();
@@ -266,6 +320,13 @@ function LoginForm() {
         } else if (signUpData.user && (signUpData.user.identities?.length ?? 1) === 0) {
           setError("An account with this email already exists. Try signing in instead.");
         } else if (signUpData.session) {
+          if (cleanU.length >= 3) {
+            await fetch("/api/auth/username", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ username: cleanU }),
+            }).catch(() => {});
+          }
           router.push(redirectTo);
           router.refresh();
         } else {
@@ -492,6 +553,48 @@ function LoginForm() {
           </form>
         ) : (
           <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-4">
+            {mode === "password" && isSignUp && (
+              <div>
+                <label htmlFor="signup-username" className="mb-1.5 block text-xs font-bold uppercase">
+                  Your Grove Username
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-[12px] border-[2px] border-[#111] bg-[#FFF6E5] px-3 py-2.5 text-xs font-bold">
+                    grove.ng/
+                  </span>
+                  <input
+                    id="signup-username"
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={30}
+                    value={username}
+                    onChange={(e) =>
+                      setUsername(
+                        e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "")
+                      )
+                    }
+                    placeholder="yourname"
+                    className="nb-input min-w-0 flex-1 px-3.5 py-2.5 text-sm font-bold"
+                  />
+                </div>
+                <div className="mt-1 flex items-center justify-between text-xs font-semibold">
+                  <span className="text-[#111]/65">3–30 chars: a-z, 0-9, -, _</span>
+                  {usernameStatus === "checking" && (
+                    <span className="text-[#111]/60">Checking...</span>
+                  )}
+                  {usernameStatus === "available" && (
+                    <span className="text-emerald-700">Available</span>
+                  )}
+                  {usernameStatus === "taken" && (
+                    <span className="text-[#FF6B35]">
+                      {usernameReason || "Unavailable"}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div>
               <label htmlFor="login-email" className="mb-1.5 block text-xs font-bold uppercase">
                 Email Address

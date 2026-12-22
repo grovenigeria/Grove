@@ -8,6 +8,8 @@ import { ToastProvider } from "@/components/ToastProvider";
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import { CookieConsentBanner } from "@/components/CookieConsentBanner";
 import { ScrollToTopButton } from "@/components/ScrollToTopButton";
+import { PaymentConfigProvider } from "@/components/PaymentBadge";
+import { getPaymentProvider } from "@/lib/env";
 
 const caprasimo = Caprasimo({
   variable: "--font-display",
@@ -78,21 +80,24 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const activePaymentProvider = getPaymentProvider();
   return (
     <html
       lang="en"
       className={`${caprasimo.variable} ${figtree.variable} ${gochiHand.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-[#FFF6E5] text-[#111]">
-        <ToastProvider>
-          <SmoothScrollController />
-          <Suspense fallback={null}>
-            <AnalyticsTracker />
-          </Suspense>
-          <MotionProvider>{children}</MotionProvider>
-          <ScrollToTopButton />
-          <CookieConsentBanner />
-        </ToastProvider>
+        <PaymentConfigProvider provider={activePaymentProvider}>
+          <ToastProvider>
+            <SmoothScrollController />
+            <Suspense fallback={null}>
+              <AnalyticsTracker />
+            </Suspense>
+            <MotionProvider>{children}</MotionProvider>
+            <ScrollToTopButton />
+            <CookieConsentBanner />
+          </ToastProvider>
+        </PaymentConfigProvider>
       </body>
     </html>
   );

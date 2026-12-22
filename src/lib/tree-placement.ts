@@ -61,23 +61,21 @@ export interface PlacedOrnament {
 }
 
 /**
- * Computes deterministic, non-overlapping ornament positions inside the canopy.
- * Positions are seeded strictly from each gift's slot_index so an ornament never
- * moves between visits or when the tree grows across stages.
+ * Computes deterministic, non-overlapping ornament positions inside the active
+ * stage's canopy polygon. Positions are seeded strictly from each gift's
+ * slot_index so an ornament never moves between visits, and stays strictly on
+ * foliage (never on sky, trunk base, or grass).
  */
 export function computeDeterministicOrnamentPlacements(
   slotIndices: number[],
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _stageNumber?: number
+  stageNumber = 5
 ): Map<number, PlacedOrnament> {
-  const { canopy } = getStageCanopy(5);
+  const { canopy } = getStageCanopy(stageNumber);
   const { minX, maxX, minY, maxY } = getBounds(canopy);
 
-  // Pre-compute deterministic normalized (u, v) coordinates in [0,1]x[0,1] inside an oval/canopy
-  // using a fixed canonical seed so slot N never jumps wildly when stage grows.
   const placedPoints: Array<{ slot: number; xPct: number; yPct: number }> = [];
   const result = new Map<number, PlacedOrnament>();
-  const minDistPct = 6.2;
+  const minDistPct = slotIndices.length > 35 ? 5.2 : 7.2;
 
   const sortedSlots = [...slotIndices].sort((a, b) => a - b);
 
@@ -88,8 +86,9 @@ export function computeDeterministicOrnamentPlacements(
 
     let chosenX = (minX + maxX) / 2;
     let chosenY = (minY + maxY) / 2;
+    let bestFallbackDist = -1;
 
-    for (let attempt = 0; attempt < 48; attempt++) {
+    for (let attempt = 0; attempt < 96; attempt++) {
       const u = rng();
       const v = rng();
       const candX = minX + u * (maxX - minX);
@@ -97,16 +96,22 @@ export function computeDeterministicOrnamentPlacements(
 
       if (!pointInPolygon(candX, candY, canopy)) continue;
 
-      const tooClose = placedPoints.some((p) => {
-        const dx = p.xPct - candX;
-        const dy = p.yPct - candY;
-        return Math.hypot(dx, dy) < minDistPct;
-      });
+      let nearest = Infinity;
+      for (const p of placedPoints) {
+        const d = Math.hypot(p.xPct - candX, p.yPct - candY);
+        if (d < nearest) nearest = d;
+      }
 
-      if (!tooClose || attempt === 47) {
+      if (nearest >= minDistPct) {
         chosenX = candX;
         chosenY = candY;
         break;
+      }
+
+      if (nearest > bestFallbackDist) {
+        bestFallbackDist = nearest;
+        chosenX = candX;
+        chosenY = candY;
       }
     }
 

@@ -119,6 +119,9 @@ export function isSecuritySoftMode(): boolean {
   return process.env.SECURITY_SOFT_MODE === "true";
 }
 
+export const FIXED_BOX_PRICE_KOBO = 100_000; // ₦1,000 fixed per box
+export const FIXED_BOX_PRICE_NAIRA = 1_000;
+
 export function getPlatformFeePercent(): number {
   const raw = Number(process.env.PLATFORM_FEE_PERCENT ?? "4");
   if (!Number.isFinite(raw) || raw < 0 || raw > 25) return 4;
