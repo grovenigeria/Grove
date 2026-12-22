@@ -89,27 +89,14 @@ export async function middleware(request: NextRequest) {
     } = await supabase.auth.getUser();
 
     const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
-    if (isAdminRoute) {
-      let isVerifiedAdmin = false;
-      if (user && user.email_confirmed_at) {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("role, is_banned")
-          .eq("id", user.id)
-          .maybeSingle();
-        if (profile?.role === "admin" && !profile.is_banned) {
-          isVerifiedAdmin = true;
-        }
-      }
-      if (!isVerifiedAdmin) {
-        const notFoundRes = NextResponse.rewrite(new URL("/_not-found", request.url), {
-          status: 404,
-        });
-        notFoundRes.headers.set("Content-Security-Policy", csp);
-        notFoundRes.headers.set("X-Robots-Tag", "noindex, nofollow");
-        notFoundRes.headers.set("Cache-Control", "no-store, max-age=0");
-        return notFoundRes;
-      }
+    if (isAdminRoute && !user) {
+      const notFoundRes = NextResponse.rewrite(new URL("/_not-found", request.url), {
+        status: 404,
+      });
+      notFoundRes.headers.set("Content-Security-Policy", csp);
+      notFoundRes.headers.set("X-Robots-Tag", "noindex, nofollow");
+      notFoundRes.headers.set("Cache-Control", "no-store, max-age=0");
+      return notFoundRes;
     }
 
     const isProtected = PROTECTED_PREFIXES.some(
