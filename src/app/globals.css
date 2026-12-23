@@ -399,7 +399,8 @@ button,
   .tag-swing,
   .swipe-nudge-once,
   .hero-card-sway,
-  .hero-leaf {
+  .hero-leaf,
+  .grove-shimmer::after {
     animation: none;
   }
   .reveal-item,
@@ -411,4 +412,38 @@ button,
     opacity: 1;
     transform: none;
   }
+}
+
+/* Soft transform/opacity-only skeleton shimmer */
+@keyframes grove-shimmer-slide {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+    opacity: 0.45;
+  }
+}
+
+.grove-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.grove-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  animation: grove-shimmer-slide 1.5s ease-in-out infinite;
+  pointer-events: none;
 }

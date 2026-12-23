@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { DashboardClient } from "@/components/DashboardClient";
+import { DashboardSkeletonBody } from "@/components/ui/skeletons";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getVerifiedAdmin } from "@/lib/admin-auth";
@@ -144,9 +145,9 @@ export default function DashboardPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#FFF6E5] p-8 text-center font-bold text-[#111]">
-          Loading dashboard...
-        </div>
+        <AppShell>
+          <DashboardSkeletonBody />
+        </AppShell>
       }
     >
       <DashboardContent />

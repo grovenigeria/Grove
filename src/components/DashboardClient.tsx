@@ -60,25 +60,25 @@ export function DashboardClient({ tree }: { tree: DashboardTree }) {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       {/* Tree Preview Card */}
-      <section className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-6 shadow-[4px_4px_0_#111]">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
+      <section className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-4 shadow-[4px_4px_0_#111] sm:p-6">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full border-[2px] border-[#111] bg-[#7BD389] px-3 py-0.5 text-xs font-bold">
                 Stage {stage.stageNumber}: {stage.name}
               </span>
-              <span className="rounded-full border-[2px] border-[#111] bg-[#FFF6E5] px-3 py-0.5 text-xs font-bold">
+              <span className="max-w-full truncate rounded-full border-[2px] border-[#111] bg-[#FFF6E5] px-3 py-0.5 text-xs font-bold">
                 {sharePath}
               </span>
             </div>
-            <h1 className="font-display text-3xl text-[#12372A] sm:text-4xl">
+            <h1 className="break-words font-display text-2xl text-[#12372A] sm:text-4xl">
               {tree.title}
             </h1>
           </div>
 
-          <div className="flex flex-wrap gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap lg:shrink-0">
             <button
               type="button"
               onClick={() => void handleCopy()}
@@ -95,7 +95,7 @@ export function DashboardClient({ tree }: { tree: DashboardTree }) {
             </button>
             <Link
               href={`/${tree.slug}`}
-              className="nb-btn inline-flex min-h-[46px] items-center justify-center bg-[#FF6B35] px-5 text-sm font-bold text-[#111]"
+              className="nb-btn col-span-2 inline-flex min-h-[46px] items-center justify-center bg-[#FF6B35] px-5 text-sm font-bold text-[#111] sm:col-span-1"
             >
               View public tree
             </Link>
@@ -104,29 +104,27 @@ export function DashboardClient({ tree }: { tree: DashboardTree }) {
       </section>
 
       {/* KPI Stats Row */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-[18px] border-[2px] border-[#111] bg-white p-5 shadow-[3px_3px_0_#111]">
-          <div className="text-xs font-bold uppercase text-[#111]/60">Boxes gifted</div>
-          <div className="mt-1 font-display text-3xl text-[#12372A] tabular-nums">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4">
+        <div className="min-w-0 rounded-[18px] border-[2px] border-[#111] bg-white p-4 shadow-[3px_3px_0_#111] sm:p-5">
+          <div className="text-[11px] font-bold uppercase text-[#111]/60 sm:text-xs">
+            Boxes received
+          </div>
+          <div className="mt-1 font-display text-2xl text-[#12372A] tabular-nums sm:text-3xl">
             {tree.totalBoxes.toLocaleString()}
           </div>
         </div>
-        <div className="rounded-[18px] border-[2px] border-[#111] bg-white p-5 shadow-[3px_3px_0_#111]">
-          <div className="text-xs font-bold uppercase text-[#111]/60">Confirmed gifts</div>
-          <div className="mt-1 font-display text-3xl text-[#12372A] tabular-nums">
-            {tree.giftCount.toLocaleString()}
+        <div className="min-w-0 rounded-[18px] border-[2px] border-[#111] bg-[#7BD389] p-4 shadow-[3px_3px_0_#111] sm:p-5">
+          <div className="text-[11px] font-bold uppercase text-[#111]/75 sm:text-xs">
+            Balance
           </div>
-        </div>
-        <div className="rounded-[18px] border-[2px] border-[#111] bg-[#7BD389] p-5 shadow-[3px_3px_0_#111]">
-          <div className="text-xs font-bold uppercase text-[#111]/75">Available balance</div>
-          <div className="mt-1 font-display text-3xl text-[#111] tabular-nums">
+          <div className="mt-1 font-display text-2xl text-[#111] tabular-nums sm:text-3xl">
             {formatNaira(tree.availableBalanceKobo)}
           </div>
         </div>
       </section>
 
       {/* Recent Gifts */}
-      <section className="rounded-[20px] border-[2px] border-[#111] bg-white p-5 shadow-[4px_4px_0_#111]">
+      <section className="rounded-[20px] border-[2px] border-[#111] bg-white p-4 shadow-[4px_4px_0_#111] sm:p-5">
         <h2 className="font-display text-2xl text-[#12372A]">Recent gifts</h2>
         {tree.recentGifts.length === 0 ? (
           <p className="mt-3 text-sm font-medium text-[#111]/65">
@@ -137,18 +135,20 @@ export function DashboardClient({ tree }: { tree: DashboardTree }) {
             {tree.recentGifts.map((g) => (
               <div
                 key={g.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border-[1.5px] border-[#111]/20 bg-[#FFF6E5] px-4 py-2.5 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border-[1.5px] border-[#111]/20 bg-[#FFF6E5] px-3.5 py-2.5 text-sm sm:px-4"
               >
-                <div>
+                <div className="min-w-0 flex-1">
                   <span className="font-bold">
                     {g.is_anonymous ? "Anonymous" : g.giver_name}
                   </span>{" "}
                   <span className="text-xs text-[#111]/70">×{g.quantity} boxes</span>
                   {g.message && (
-                    <p className="mt-0.5 text-xs text-[#111]/80">&ldquo;{g.message}&rdquo;</p>
+                    <p className="mt-0.5 break-words text-xs text-[#111]/80">
+                      &ldquo;{g.message}&rdquo;
+                    </p>
                   )}
                 </div>
-                <span className="font-bold tabular-nums">{formatNaira(g.amount_kobo)}</span>
+                <span className="shrink-0 font-bold tabular-nums">{formatNaira(g.amount_kobo)}</span>
               </div>
             ))}
           </div>

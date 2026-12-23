@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { LeaderboardSkeleton, LoadErrorCard } from "@/components/ui/skeletons";
 
 interface GifterRow {
   rank: number;
@@ -23,18 +24,35 @@ export default function LeaderboardPage() {
   const [gifters, setGifters] = useState<GifterRow[]>([]);
   const [trees, setTrees] = useState<TreeRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const retry = useCallback(() => {
+    setError(false);
+    setLoading(true);
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
-      if (active) setLoading(true);
+      if (active) {
+        setLoading(true);
+        setError(false);
+      }
     });
     fetch(`/api/leaderboard?scope=global&period=${period}`)
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error("Failed");
+        return r.json();
+      })
       .then((d) => {
         if (!active) return;
         setGifters(Array.isArray(d.gifters) ? d.gifters : []);
         setTrees(Array.isArray(d.trees) ? d.trees : []);
+      })
+      .catch(() => {
+        if (active) setError(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -42,7 +60,7 @@ export default function LeaderboardPage() {
     return () => {
       active = false;
     };
-  }, [period]);
+  }, [period, reloadKey]);
 
   return (
     <div className="min-h-screen bg-[#FFF6E5] text-[#111]">
@@ -79,6 +97,17 @@ export default function LeaderboardPage() {
           </div>
         </div>
 
+        {error ? (
+          <div className="mt-8">
+            <LoadErrorCard
+              title="Could not load leaderboard"
+              message="We couldn't fetch the latest rankings. Please try again."
+              onRetry={retry}
+            />
+          </div>
+        ) : loading ? (
+          <LeaderboardSkeleton onRetry={retry} />
+        ) : (
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
           <section className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-6 shadow-[4px_4px_0_#111]">
             <h2 className="font-display text-2xl text-[#12372A]">Top gifters</h2>
@@ -134,6 +163,7 @@ export default function LeaderboardPage() {
             )}
           </section>
         </div>
+        )}
       </main>
       <Footer />
     </div>

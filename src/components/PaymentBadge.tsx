@@ -40,7 +40,7 @@ export function getPaymentBadgeContent(provider: PaymentProviderId): {
   if (provider === "velvpay") {
     return {
       isVelvPay: true,
-      label: "Payments by Velv Pay",
+      label: "Payments by VelvPay",
       logoSrc: "/brand/velvpay-logo.svg",
     };
   }
@@ -77,7 +77,7 @@ export function PaymentBadge({
         /* eslint-disable-next-line @next/next/no-img-element */
         <img
           src={content.logoSrc}
-          alt="Velv Pay"
+          alt="VelvPay"
           width={18}
           height={18}
           onError={() => setLogoHidden(true)}

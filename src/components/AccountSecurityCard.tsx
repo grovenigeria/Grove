@@ -98,14 +98,14 @@ export function AccountSecurityCard({ currentEmail }: { currentEmail: string }) 
   }
 
   return (
-    <section className="mt-10 rounded-[20px] border-[2.5px] border-[#111] bg-white p-6 shadow-[4px_4px_0_#111]">
+    <section className="mt-10 rounded-[20px] border-[2.5px] border-[#111] bg-white p-4 shadow-[4px_4px_0_#111] sm:p-6">
       <h2 className="font-display text-2xl text-[#12372A]">Account Security</h2>
-      <p className="mt-1 text-xs font-medium text-[#111]/70">
+      <p className="mt-1 break-all text-xs font-medium text-[#111]/70">
         Signed in as <span className="font-bold">{currentEmail}</span>
       </p>
 
       <div className="mt-6 grid gap-6 md:grid-cols-2">
-        <form onSubmit={handleChangePassword} className="space-y-3">
+        <form onSubmit={handleChangePassword} className="min-w-0 space-y-3">
           <label htmlFor="dash-new-pw" className="block text-xs font-bold uppercase">
             Change password (min 10 chars)
           </label>
@@ -131,7 +131,7 @@ export function AccountSecurityCard({ currentEmail }: { currentEmail: string }) 
         </form>
 
         {emailStep === "input" ? (
-          <form onSubmit={handleStartEmailChange} className="space-y-3">
+          <form onSubmit={handleStartEmailChange} className="min-w-0 space-y-3">
             <label htmlFor="dash-new-email" className="block text-xs font-bold uppercase">
               Change email address
             </label>

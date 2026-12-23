@@ -173,8 +173,8 @@ describe("VelvPay integration & webhook security", () => {
     global.fetch = originalFetch;
   });
 
-  it("shows Velv Pay processor display name when PAYMENT_PROVIDER=velvpay", () => {
-    expect(getPaymentProcessorDisplayName()).toBe("Velv Pay");
+  it("shows VelvPay processor display name when PAYMENT_PROVIDER=velvpay", () => {
+    expect(getPaymentProcessorDisplayName()).toBe("VelvPay");
   });
 
   it("generates OpenSSL Salted__ AES-256-CBC api-key token and initializes checkout", async () => {

@@ -39,7 +39,7 @@ describe("Payment provider selection & VelvPay skeleton", () => {
 
     process.env.PAYMENT_PROVIDER = "velvpay";
     expect(getPaymentProvider()).toBe("velvpay");
-    expect(getPaymentProcessorDisplayName()).toBe("Velv Pay");
+    expect(getPaymentProcessorDisplayName()).toBe("VelvPay");
 
     process.env.PAYMENT_PROVIDER = "stripe";
     expect(() => getPaymentProvider()).toThrow(/Invalid PAYMENT_PROVIDER/);
@@ -87,10 +87,10 @@ describe("Payment provider selection & VelvPay skeleton", () => {
     expect(json.error).toBe("VelvPay webhook secret not configured");
   });
 
-  it("shows Velv Pay badge only when PAYMENT_PROVIDER=velvpay and neutral text otherwise", () => {
+  it("shows VelvPay badge only when PAYMENT_PROVIDER=velvpay and neutral text otherwise", () => {
     expect(getPaymentBadgeContent("velvpay")).toEqual({
       isVelvPay: true,
-      label: "Payments by Velv Pay",
+      label: "Payments by VelvPay",
       logoSrc: "/brand/velvpay-logo.svg",
     });
 

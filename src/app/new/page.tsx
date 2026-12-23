@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
+import { NewTreeSkeletonBody } from "@/components/ui/skeletons";
 import { TREE_THEMES } from "@/lib/themes";
 import { createClient } from "@/lib/supabase/client";
 import type { TreeThemeId } from "@/lib/types";
@@ -196,9 +197,7 @@ function NewTreeForm() {
             </Link>
           </div>
         ) : !authChecked ? (
-          <div className="nb-card rounded-[16px] bg-white p-8 text-center font-bold">
-            Loading...
-          </div>
+          <NewTreeSkeletonBody />
         ) : (
           <form onSubmit={handleSubmit} className="nb-card space-y-6 rounded-[16px] bg-white p-6">
             {/* Purpose Selector */}
@@ -388,7 +387,13 @@ function NewTreeForm() {
 
 export default function NewTreePage() {
   return (
-    <Suspense fallback={<div className="p-8 text-center font-bold">Loading...</div>}>
+    <Suspense
+      fallback={
+        <AppShell>
+          <NewTreeSkeletonBody />
+        </AppShell>
+      }
+    >
       <NewTreeForm />
     </Suspense>
   );

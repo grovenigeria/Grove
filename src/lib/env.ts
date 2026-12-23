@@ -43,7 +43,7 @@ export function getPaymentProvider(): PaymentProviderId {
 export function getPaymentProcessorDisplayName(): string {
   const provider = getPaymentProvider();
   if (provider === "paystack") return "Paystack";
-  if (provider === "velvpay") return "Velv Pay";
+  if (provider === "velvpay") return "VelvPay";
   return "our payment processor";
 }
 

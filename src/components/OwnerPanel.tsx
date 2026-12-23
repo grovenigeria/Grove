@@ -6,6 +6,7 @@ import { toPng } from "html-to-image";
 import type { OwnerTreePayload } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
 import { useToast } from "./ToastProvider";
+import { LoadErrorCard, OwnerPanelSkeleton } from "./ui/skeletons";
 
 interface OwnerPanelProps {
   slug: string;
@@ -43,6 +44,7 @@ export function OwnerPanel({
   const { showToast } = useToast();
   const [data, setData] = useState<ExtendedOwnerPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [payoutLoading, setPayoutLoading] = useState(false);
@@ -61,16 +63,19 @@ export function OwnerPanel({
 
   const fetchOwnerData = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const [ownerRes, bankRes] = await Promise.all([
         fetch(`/api/trees/${slug}/owner`, { cache: "no-store" }),
         fetch("/api/payouts/settings", { cache: "no-store" }),
       ]);
-      if (ownerRes.ok) {
-        const json: ExtendedOwnerPayload = await ownerRes.json();
-        setData(json);
-        setEditTitle(json.tree.title);
+      if (!ownerRes.ok) {
+        setLoadError(true);
+        return;
       }
+      const json: ExtendedOwnerPayload = await ownerRes.json();
+      setData(json);
+      setEditTitle(json.tree.title);
       if (bankRes.ok) {
         const b = await bankRes.json();
         if (b.bank?.bank_code) setBankCode(b.bank.bank_code);
@@ -78,6 +83,8 @@ export function OwnerPanel({
         if (b.bank?.account_number) setAccountNumber(b.bank.account_number);
         if (b.bank?.account_name) setAccountName(b.bank.account_name);
       }
+    } catch {
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -266,10 +273,16 @@ export function OwnerPanel({
   }
 
   if (loading) {
+    return <OwnerPanelSkeleton onRetry={() => void fetchOwnerData()} />;
+  }
+
+  if (loadError) {
     return (
-      <section className="nb-card rounded-[20px] bg-white p-6">
-        <div className="h-6 w-48 animate-pulse rounded bg-[#FFF6E5]" />
-      </section>
+      <LoadErrorCard
+        title="Could not load owner controls"
+        message="We couldn't fetch your tree ledger and payout settings. Please try again."
+        onRetry={() => void fetchOwnerData()}
+      />
     );
   }
 
@@ -297,9 +310,9 @@ export function OwnerPanel({
   return (
     <section
       aria-label="Tree owner controls"
-      className="nb-card space-y-6 rounded-[20px] bg-white p-5 text-[#111] sm:p-6"
+      className="nb-card space-y-6 rounded-[20px] bg-white p-4 text-[#111] sm:p-6"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div>
           <span className="inline-block rounded-full border-[2px] border-[#111] bg-[#A8D8EA] px-3 py-0.5 text-xs font-bold uppercase">
             Owner Mode
@@ -307,11 +320,11 @@ export function OwnerPanel({
           <h2 className="mt-1 font-display text-2xl">Tree Ledger & Controls</h2>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <button
             type="button"
             onClick={handleCopyLink}
-            className="nb-btn inline-flex min-h-[44px] items-center bg-[#FFF6E5] px-4 text-xs font-bold"
+            className="nb-btn inline-flex min-h-[44px] items-center justify-center bg-[#FFF6E5] px-3 text-xs font-bold sm:px-4"
           >
             {copied ? "Copied!" : "Copy Share Link"}
           </button>
@@ -320,7 +333,7 @@ export function OwnerPanel({
             type="button"
             onClick={handleDownloadSnapshot}
             disabled={downloading}
-            className="nb-btn inline-flex min-h-[44px] items-center bg-[#7BD389] px-4 text-xs font-bold"
+            className="nb-btn inline-flex min-h-[44px] items-center justify-center bg-[#7BD389] px-3 text-xs font-bold sm:px-4"
           >
             {downloading ? "Exporting..." : "Download Snapshot"}
           </button>
@@ -328,7 +341,7 @@ export function OwnerPanel({
           <button
             type="button"
             onClick={fetchOwnerData}
-            className="nb-btn inline-flex min-h-[44px] items-center bg-white px-4 text-xs font-bold"
+            className="nb-btn col-span-2 inline-flex min-h-[44px] items-center justify-center bg-white px-4 text-xs font-bold sm:col-span-1"
           >
             Refresh
           </button>
@@ -337,15 +350,15 @@ export function OwnerPanel({
 
       {/* Stats Grid */}
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4">
+        <div className="min-w-0 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-3.5 sm:p-4">
           <p className="text-[11px] font-bold uppercase text-[#111]/70">Boxes received</p>
-          <p className="mt-1 font-body tabular-nums text-2xl font-extrabold">
+          <p className="mt-1 font-body tabular-nums text-xl font-extrabold sm:text-2xl">
             {stats.total_boxes.toLocaleString()}
           </p>
         </div>
-        <div className="rounded-[16px] border-[2px] border-[#111] bg-[#7BD389] p-4">
+        <div className="min-w-0 rounded-[16px] border-[2px] border-[#111] bg-[#7BD389] p-3.5 sm:p-4">
           <p className="text-[11px] font-bold uppercase text-[#111]/80">Balance</p>
-          <p className="mt-1 font-body tabular-nums text-2xl font-extrabold">
+          <p className="mt-1 font-body tabular-nums text-xl font-extrabold sm:text-2xl">
             {formatNaira(stats.available_balance_kobo)}
           </p>
           <details className="mt-1.5 text-[11px] font-medium text-[#111]/85">
@@ -434,10 +447,10 @@ export function OwnerPanel({
             className="nb-input px-3 py-2.5 text-sm font-bold sm:col-span-2"
           />
 
-          <div className="flex flex-wrap gap-2 sm:col-span-2">
+          <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:flex-wrap">
             <button
               type="submit"
-              className="nb-btn min-h-[44px] bg-white px-5 text-xs font-bold"
+              className="nb-btn min-h-[44px] w-full bg-white px-5 text-xs font-bold sm:w-auto"
             >
               Save Bank Details
             </button>
@@ -446,7 +459,7 @@ export function OwnerPanel({
               type="button"
               onClick={handleRequestPayout}
               disabled={payoutLoading || stats.available_balance_kobo < 100000}
-              className="nb-btn min-h-[44px] bg-[#FF6B35] px-5 text-xs font-bold text-[#111]"
+              className="nb-btn min-h-[44px] w-full bg-[#FF6B35] px-5 text-xs font-bold text-[#111] sm:w-auto"
             >
               {payoutLoading
                 ? "Requesting..."

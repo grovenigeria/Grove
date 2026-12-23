@@ -12,7 +12,6 @@ export function ScrollToTopButton() {
 
   useEffect(() => {
     if (isDashboardRoute) {
-      setVisible(false);
       return;
     }
     const onScroll = () => {

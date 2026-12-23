@@ -13,7 +13,7 @@ function MockCheckoutContent() {
   const provider = usePaymentProvider();
   const providerLabel =
     provider === "velvpay"
-      ? "Velv Pay "
+      ? "VelvPay "
       : provider === "paystack"
         ? "Paystack "
         : "";

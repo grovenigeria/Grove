@@ -130,7 +130,7 @@ function LoginForm() {
         setLoading(false);
       }
     },
-    [email, failureCount, loading, redirectTo, router, verifyFlow]
+    [email, failureCount, loading, redirectTo, router, username, verifyFlow]
   );
 
   async function handleResendCode() {
