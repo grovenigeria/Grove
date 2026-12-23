@@ -1,3 +1,4 @@
+import { getMaxBoxesPerGift } from "./env";
 import type { PublicTreePayload } from "./types";
 
 export const DEMO_TREE_ID = "00000000-0000-4000-8000-000000000001";
@@ -12,7 +13,7 @@ export const DEMO_TREE_PAYLOAD: PublicTreePayload = {
     theme: "pop",
     mode: "boxes",
     box_price_kobo: 100000,
-    max_boxes_per_gift: 50,
+    max_boxes_per_gift: getMaxBoxesPerGift(),
     goal_amount_kobo: null,
     is_amounts_public: false,
     is_active: true,

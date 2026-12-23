@@ -6,7 +6,7 @@ import { isValidUsername, sanitizeUserText } from "@/lib/security";
 import { isBlockedSlugOrTitle } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
 import { rateLimitSliding } from "@/lib/rate-limit";
-import { hashIp } from "@/lib/logger";
+import { hashIp, logStructured } from "@/lib/logger";
 
 const saveUsernameSchema = z
   .object({
@@ -152,9 +152,20 @@ export async function POST(req: NextRequest) {
   );
 
   if (upsertErr) {
+    logStructured("error", "auth.username.save_failed", {
+      userId: user.id,
+      code: upsertErr.code,
+      message: upsertErr.message,
+    });
+    if (upsertErr.code === "23505") {
+      return NextResponse.json(
+        { error: "That username is already taken." },
+        { status: 409 }
+      );
+    }
     return NextResponse.json(
-      { error: "Could not save username. It may already be taken." },
-      { status: 409 }
+      { error: "Something went wrong, try again." },
+      { status: 500 }
     );
   }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { PaymentProviderId } from "@/lib/env";
 
 const PaymentProviderContext = createContext<{
@@ -40,7 +40,7 @@ export function getPaymentBadgeContent(provider: PaymentProviderId): {
   if (provider === "velvpay") {
     return {
       isVelvPay: true,
-      label: "Payments by VelvPay",
+      label: "Bank transfer via VelvPay",
       logoSrc: "/brand/velvpay-logo.svg",
     };
   }
@@ -65,7 +65,19 @@ export function PaymentBadge({
   const ctxProvider = usePaymentProvider();
   const activeProvider = provider ?? ctxProvider;
   const content = getPaymentBadgeContent(activeProvider);
-  const [logoHidden, setLogoHidden] = useState(false);
+  const [logoLoaded, setLogoLoaded] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (!img || !img.complete) return;
+    if (img.naturalWidth > 0) {
+      queueMicrotask(() => setLogoLoaded(true));
+    } else {
+      queueMicrotask(() => setLogoFailed(true));
+    }
+  }, [content.logoSrc]);
 
   const textTone = tone === "dark" ? "text-[#FFF6E5]/80" : "text-[#111]/70";
 
@@ -73,15 +85,17 @@ export function PaymentBadge({
     <span
       className={`inline-flex items-center gap-2 text-xs font-medium ${textTone} ${className}`}
     >
-      {content.isVelvPay && content.logoSrc && !logoHidden && (
+      {content.isVelvPay && content.logoSrc && !logoFailed && (
         /* eslint-disable-next-line @next/next/no-img-element */
         <img
+          ref={imgRef}
           src={content.logoSrc}
           alt="VelvPay"
           width={18}
           height={18}
-          onError={() => setLogoHidden(true)}
-          className="h-[18px] w-auto object-contain"
+          onLoad={() => setLogoLoaded(true)}
+          onError={() => setLogoFailed(true)}
+          className={logoLoaded ? "h-[18px] w-auto object-contain" : "hidden"}
         />
       )}
       <span>{content.label}</span>

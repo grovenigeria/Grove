@@ -39,7 +39,7 @@ describe("Payment provider selection & VelvPay skeleton", () => {
 
     process.env.PAYMENT_PROVIDER = "velvpay";
     expect(getPaymentProvider()).toBe("velvpay");
-    expect(getPaymentProcessorDisplayName()).toBe("VelvPay");
+    expect(getPaymentProcessorDisplayName()).toBe("bank transfer via VelvPay");
 
     process.env.PAYMENT_PROVIDER = "stripe";
     expect(() => getPaymentProvider()).toThrow(/Invalid PAYMENT_PROVIDER/);
@@ -90,7 +90,7 @@ describe("Payment provider selection & VelvPay skeleton", () => {
   it("shows VelvPay badge only when PAYMENT_PROVIDER=velvpay and neutral text otherwise", () => {
     expect(getPaymentBadgeContent("velvpay")).toEqual({
       isVelvPay: true,
-      label: "Payments by VelvPay",
+      label: "Bank transfer via VelvPay",
       logoSrc: "/brand/velvpay-logo.svg",
     });
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sanitizeUserText } from "@/lib/security";
+import { getMaxBoxesPerGift } from "@/lib/env";
 import { isBlockedSlugOrTitle } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
 import { logAuditEvent } from "@/lib/logger";
@@ -13,9 +14,10 @@ const patchTreeSchema = z
     title: z.string().min(3).max(60).optional(),
     is_amounts_public: z.boolean().optional(),
     include_wishes_on_share: z.boolean().optional(),
+    show_on_leaderboard: z.boolean().optional(),
     is_active: z.boolean().optional(),
     goal_amount_kobo: z.number().int().min(100000).nullable().optional(),
-    max_boxes_per_gift: z.number().int().min(1).max(50).optional(),
+    max_boxes_per_gift: z.number().int().min(1).optional(),
     giftId: z.string().uuid().optional(),
     isHidden: z.boolean().optional(),
   })
@@ -204,6 +206,9 @@ export async function PATCH(
   if (typeof data.include_wishes_on_share === "boolean") {
     updateFields.include_wishes_on_share = data.include_wishes_on_share;
   }
+  if (typeof data.show_on_leaderboard === "boolean") {
+    updateFields.show_on_leaderboard = data.show_on_leaderboard;
+  }
   if (typeof data.is_active === "boolean") {
     updateFields.is_active = data.is_active;
   }
@@ -211,7 +216,10 @@ export async function PATCH(
     updateFields.goal_amount_kobo = data.goal_amount_kobo;
   }
   if (typeof data.max_boxes_per_gift === "number") {
-    updateFields.max_boxes_per_gift = data.max_boxes_per_gift;
+    updateFields.max_boxes_per_gift = Math.min(
+      data.max_boxes_per_gift,
+      getMaxBoxesPerGift()
+    );
   }
 
   if (Object.keys(updateFields).length > 0) {
@@ -260,6 +268,7 @@ export async function DELETE(
     .from("trees")
     .select("id, owner_id")
     .eq("slug", slug)
+    .eq("is_active", true)
     .is("deleted_at", null)
     .maybeSingle();
 
@@ -267,7 +276,61 @@ export async function DELETE(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  // Soft delete so financial/ledger records are never lost
+  // Block ending if there is an unpaid balance or pending payout
+  const [payoutsRes, ledgerRes, giftsRes] = await Promise.all([
+    admin.from("payouts").select("amount_kobo, status").eq("tree_id", tree.id),
+    admin.from("ledger_entries").select("entry_type, amount_kobo").eq("tree_id", tree.id),
+    admin
+      .from("gifts")
+      .select("amount_kobo, fee_kobo, cover_fee")
+      .eq("tree_id", tree.id)
+      .eq("status", "confirmed"),
+  ]);
+
+  const payouts = payoutsRes.data ?? [];
+  const hasPendingPayout = payouts.some(
+    (p) => p.status === "pending" || p.status === "processing"
+  );
+  if (hasPendingPayout) {
+    return NextResponse.json(
+      { error: "Withdraw your balance first. You have a pending payout." },
+      { status: 409 }
+    );
+  }
+
+  const ledgerRows = ledgerRes.data ?? [];
+  const gifts = giftsRes.data ?? [];
+  const totalRaisedKobo = gifts.reduce((acc, g) => acc + Number(g.amount_kobo || 0), 0);
+  const totalFeesKobo = gifts.reduce(
+    (acc, g) => acc + (g.cover_fee ? 0 : Number(g.fee_kobo || 0)),
+    0
+  );
+  const paidOrPendingKobo = payouts
+    .filter((p) => p.status === "pending" || p.status === "paid" || p.status === "processing")
+    .reduce((acc, p) => acc + Number(p.amount_kobo || 0), 0);
+
+  const availableBalanceKobo =
+    ledgerRows.length > 0
+      ? Math.max(
+          0,
+          ledgerRows.reduce((sum, row) => {
+            if (row.entry_type === "owner_balance_credit") return sum + Number(row.amount_kobo);
+            if (row.entry_type === "payout_debit" || row.entry_type === "refund") {
+              return sum - Number(row.amount_kobo);
+            }
+            return sum;
+          }, 0)
+        )
+      : Math.max(0, totalRaisedKobo - totalFeesKobo - paidOrPendingKobo);
+
+  if (availableBalanceKobo > 0) {
+    return NextResponse.json(
+      { error: "Withdraw your balance first." },
+      { status: 409 }
+    );
+  }
+
+  // Soft-end so financial/ledger records are never lost and slug can be reused
   await admin
     .from("trees")
     .update({ deleted_at: new Date().toISOString(), is_active: false })
@@ -278,7 +341,7 @@ export async function DELETE(
     actorId: user.id,
     actorEmail: user.email ?? null,
     actorRole: "owner",
-    action: "tree_soft_deleted",
+    action: "tree_ended",
     targetType: "tree",
     targetId: tree.id,
   });

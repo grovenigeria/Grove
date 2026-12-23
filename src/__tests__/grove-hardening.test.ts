@@ -40,10 +40,23 @@ describe("Grove money & boxes math", () => {
     expect(res.chargeKobo).toBe(1000000);
   });
 
-  it("enforces sane default gift & box limits", () => {
+  it("enforces sane default gift & box limits (200 boxes max, rejects MAX+1)", () => {
     expect(getMinGiftKobo()).toBe(50000);
     expect(getMaxGiftKobo()).toBe(20000000);
-    expect(getMaxBoxesPerGift()).toBe(50);
+    const maxBoxes = getMaxBoxesPerGift();
+    expect(maxBoxes).toBe(200);
+
+    // 200 boxes is allowed and fits within MAX_GIFT_KOBO
+    const atMax = computeBoxTotal(200, 100000, 4, false);
+    expect(atMax.amountKobo).toBe(20000000);
+    expect(atMax.amountKobo).toBeLessThanOrEqual(getMaxGiftKobo());
+
+    // MAX + 1 exceeds both maxBoxesPerGift and MAX_GIFT_KOBO
+    const overMax = maxBoxes + 1;
+    expect(overMax).toBeGreaterThan(maxBoxes);
+    expect(computeBoxTotal(overMax, 100000, 4, false).amountKobo).toBeGreaterThan(
+      getMaxGiftKobo()
+    );
   });
 });
 

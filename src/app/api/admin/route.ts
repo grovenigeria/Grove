@@ -77,6 +77,14 @@ const adminActionSchema = z.discriminatedUnion("action", [
     action: z.literal("reveal_payout_bank"),
     payoutId: z.string().uuid(),
   }),
+  z.object({
+    action: z.literal("confirm_reconciliation_issue"),
+    issueId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("ignore_reconciliation_issue"),
+    issueId: z.string().uuid(),
+  }),
 ]);
 
 export async function GET(req: NextRequest) {
@@ -489,6 +497,67 @@ export async function PATCH(req: NextRequest) {
       action: `report_${body.status}`,
       targetType: "report",
       targetId: body.reportId,
+      ip: ctx.ip,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "confirm_reconciliation_issue") {
+    const { data: issue } = await admin
+      .from("reconciliation_issues")
+      .select("id, gift_id, payment_ref, actual_kobo, resolved")
+      .eq("id", body.issueId)
+      .maybeSingle();
+
+    if (!issue) {
+      return NextResponse.json({ error: "Issue not found" }, { status: 404 });
+    }
+    if (!issue.resolved && issue.payment_ref) {
+      await admin.rpc("confirm_gift_and_assign_slot", {
+        p_payment_ref: issue.payment_ref,
+        p_paid_amount_kobo: Number(issue.actual_kobo || 0),
+        p_currency: "NGN",
+      });
+    }
+    await admin
+      .from("reconciliation_issues")
+      .update({
+        resolved: true,
+        resolution: "confirmed",
+        resolved_at: new Date().toISOString(),
+      })
+      .eq("id", body.issueId);
+
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: "reconciliation_issue_confirmed",
+      targetType: "reconciliation_issue",
+      targetId: body.issueId,
+      ip: ctx.ip,
+      metadata: { paymentRef: issue.payment_ref },
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "ignore_reconciliation_issue") {
+    await admin
+      .from("reconciliation_issues")
+      .update({
+        resolved: true,
+        resolution: "ignored",
+        resolved_at: new Date().toISOString(),
+      })
+      .eq("id", body.issueId);
+
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: "reconciliation_issue_ignored",
+      targetType: "reconciliation_issue",
+      targetId: body.issueId,
       ip: ctx.ip,
     });
     return NextResponse.json({ ok: true });

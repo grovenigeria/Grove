@@ -66,6 +66,32 @@ describe("recent-auth session freshness", () => {
     expect(res.limitSec).toBe(900);
   });
 
+  it("passes when amr is missing and session iat or expires_at-expires_in is within 15m", () => {
+    const nowMs = 1_750_000_000_000;
+    const nowSec = Math.floor(nowMs / 1000);
+    const tokenNoAmr = makeJwt({ iat: nowSec - 60 });
+
+    const viaIat = checkRecentAuth({
+      user: { last_sign_in_at: new Date(nowMs - 48 * 3600 * 1000).toISOString() },
+      session: { access_token: tokenNoAmr },
+      maxAgeMs: 15 * 60 * 1000,
+      nowMs,
+    });
+    expect(viaIat.ok).toBe(true);
+    expect(viaIat.source).toBe("iat");
+    expect(viaIat.ageSec).toBe(60);
+
+    const viaSessionCreated = checkRecentAuth({
+      user: { last_sign_in_at: null },
+      session: { expires_at: nowSec + 3540, expires_in: 3600 },
+      maxAgeMs: 15 * 60 * 1000,
+      nowMs,
+    });
+    expect(viaSessionCreated.ok).toBe(true);
+    expect(viaSessionCreated.source).toBe("session_created");
+    expect(viaSessionCreated.ageSec).toBe(60);
+  });
+
   it("blocks when no auth timestamp exists and respects RECENT_AUTH_MAX_AGE_MINUTES", () => {
     const res = checkRecentAuth({
       user: { last_sign_in_at: null },
@@ -74,6 +100,7 @@ describe("recent-auth session freshness", () => {
     });
     expect(res.ok).toBe(false);
     expect(res.source).toBe("none");
+    expect(res.reason).toBe("no_timestamp");
 
     process.env.RECENT_AUTH_MAX_AGE_MINUTES = "30";
     expect(getRecentAuthMaxAgeMs()).toBe(30 * 60 * 1000);

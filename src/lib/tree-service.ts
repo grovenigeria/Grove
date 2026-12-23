@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { getMaxBoxesPerGift } from "@/lib/env";
 import type { PublicGift, PublicTreePayload, TreeRecord } from "@/lib/types";
 
 export async function getPublicTreePayload(
@@ -11,7 +12,7 @@ export async function getPublicTreePayload(
   const admin = createAdminClient();
   if (!admin) return null;
 
-  const { data: treeData } = await admin
+  const { data: activeTreeData } = await admin
     .from("trees")
     .select("*")
     .eq("slug", slug.toLowerCase())
@@ -19,12 +20,24 @@ export async function getPublicTreePayload(
     .is("deleted_at", null)
     .maybeSingle();
 
+  let treeData = activeTreeData;
+  if (!treeData) {
+    const { data: endedTreeData } = await admin
+      .from("trees")
+      .select("*")
+      .eq("slug", slug.toLowerCase())
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    treeData = endedTreeData;
+  }
+
   if (!treeData) return null;
   const tree = {
     ...treeData,
     mode: treeData.mode === "tiers" ? "tiers" : "boxes",
     box_price_kobo: Number(treeData.box_price_kobo || 100000),
-    max_boxes_per_gift: Number(treeData.max_boxes_per_gift || 50),
+    max_boxes_per_gift: Number(treeData.max_boxes_per_gift || getMaxBoxesPerGift()),
   } as TreeRecord;
 
   let isOwner = false;

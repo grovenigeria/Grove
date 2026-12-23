@@ -187,6 +187,26 @@ export function OwnerPanel({
     }
   }
 
+  async function handleToggleShowOnLeaderboard() {
+    if (!data) return;
+    const next = !(data.tree.show_on_leaderboard ?? true);
+    const res = await fetch(`/api/trees/${slug}/owner`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ show_on_leaderboard: next }),
+    });
+    if (res.ok) {
+      showToast(
+        next
+          ? "Your tree is visible on the Top Trees board."
+          : "Your tree is hidden from the Top Trees board.",
+        "info"
+      );
+      await fetchOwnerData();
+      onVisibilityChanged();
+    }
+  }
+
   async function handleSaveTreeDetails(e: React.FormEvent) {
     e.preventDefault();
     setSavingSettings(true);
@@ -320,14 +340,15 @@ export function OwnerPanel({
     }
   }
 
-  async function handleDeleteTree() {
+  async function handleEndTree() {
     const res = await fetch(`/api/trees/${slug}/owner`, { method: "DELETE" });
+    const json = await res.json().catch(() => ({}));
     if (res.ok) {
-      showToast("Tree deleted.", "info");
+      showToast("Tree ended. Your history and payouts are kept.", "info");
       router.push("/dashboard");
       router.refresh();
     } else {
-      showToast("Could not delete tree.", "error");
+      showToast(json.error || "Could not end tree.", "error");
     }
   }
 
@@ -454,6 +475,24 @@ export function OwnerPanel({
           checked={Boolean(tree.include_wishes_on_share)}
           onChange={handleToggleIncludeWishesOnShare}
           className="h-5 w-5 accent-[#12372A]"
+        />
+      </label>
+
+      {/* Top Trees Leaderboard Visibility Toggle */}
+      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4">
+        <span>
+          <span className="block text-sm font-bold">
+            Show my tree on the public Top Trees board
+          </span>
+          <span className="block text-xs font-medium text-[#111]/70">
+            Displays your tree title and box count on the Top Trees board (never amounts).
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          checked={tree.show_on_leaderboard ?? true}
+          onChange={handleToggleShowOnLeaderboard}
+          className="h-5 w-5 shrink-0 accent-[#12372A]"
         />
       </label>
 
@@ -684,7 +723,7 @@ export function OwnerPanel({
         </div>
       )}
 
-      {/* Delete Tree */}
+      {/* End Tree */}
       <div className="border-t-[2px] border-[#111]/10 pt-4">
         {!confirmDelete ? (
           <button
@@ -692,19 +731,33 @@ export function OwnerPanel({
             onClick={() => setConfirmDelete(true)}
             className="text-xs font-bold text-[#FF6B35] underline"
           >
-            Delete this tree
+            End this tree
           </button>
-        ) : (
-          <div className="flex flex-wrap items-center gap-3 rounded-[14px] border-[2px] border-[#FF6B35] bg-[#FF6B35]/10 p-3">
-            <span className="text-xs font-bold">
-              Delete /{slug} permanently?
+        ) : stats.available_balance_kobo > 0 ||
+          payouts.some((p) => p.status === "pending") ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-[2px] border-[#111] bg-[#FFE27A] p-3">
+            <span className="text-xs font-bold text-[#111]">
+              Withdraw your balance first before ending this tree.
             </span>
             <button
               type="button"
-              onClick={handleDeleteTree}
+              onClick={() => setConfirmDelete(false)}
+              className="text-xs font-bold underline"
+            >
+              Close
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3 rounded-[14px] border-[2px] border-[#FF6B35] bg-[#FF6B35]/10 p-3">
+            <span className="text-xs font-bold">
+              New gifts will stop. Your history and payouts are kept.
+            </span>
+            <button
+              type="button"
+              onClick={handleEndTree}
               className="rounded-[10px] border-[2px] border-[#111] bg-[#FF6B35] px-3 py-1 text-xs font-bold text-[#111]"
             >
-              Yes, delete
+              Yes, end tree
             </button>
             <button
               type="button"

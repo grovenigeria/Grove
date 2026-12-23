@@ -10,6 +10,7 @@ import { Logo } from "@/components/Logo";
 const NAV_LINKS = [
   { href: "/how-it-works", label: "How it works" },
   { href: "/features", label: "Features" },
+  { href: "/leaderboard", label: "Leaderboard" },
   { href: "/pricing", label: "Pricing" },
   { href: "/security", label: "Security" },
   { href: "/faq", label: "FAQ" },

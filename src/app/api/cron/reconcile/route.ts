@@ -63,15 +63,41 @@ export async function GET(req: NextRequest) {
     if (paymentClient) {
       const { data: stalePending } = await admin
         .from("gifts")
-        .select("id, payment_ref, amount_kobo, charge_kobo, currency")
+        .select("id, payment_ref, velv_reference, va_expires_at, amount_kobo, charge_kobo, currency")
         .eq("status", "pending")
         .lt("created_at", tenMinutesAgo)
         .gte("created_at", twentyFourHoursAgo)
         .limit(50);
 
-      for (const gift of stalePending ?? []) {
+      // Also poll pending virtual-account gifts (not yet expired + 10 min grace)
+      const vaGraceCutoff = new Date(now - 10 * 60 * 1000).toISOString();
+      const { data: activeVaPending } = await admin
+        .from("gifts")
+        .select("id, payment_ref, velv_reference, va_expires_at, amount_kobo, charge_kobo, currency")
+        .eq("status", "pending")
+        .not("va_expires_at", "is", null)
+        .gte("va_expires_at", vaGraceCutoff)
+        .limit(50);
+
+      const pendingMap = new Map<
+        string,
+        {
+          id: string;
+          payment_ref: string;
+          velv_reference?: string | null;
+          amount_kobo: number;
+          charge_kobo: number | null;
+          currency: string;
+        }
+      >();
+      for (const g of [...(stalePending ?? []), ...(activeVaPending ?? [])]) {
+        pendingMap.set(g.id, g);
+      }
+
+      for (const gift of pendingMap.values()) {
         try {
-          const tx = await paymentClient.verifyTransaction(gift.payment_ref);
+          const verifyRef = gift.velv_reference || gift.payment_ref;
+          const tx = await paymentClient.verifyTransaction(verifyRef);
           const expectedCharge = Number(gift.charge_kobo || gift.amount_kobo);
           if (
             tx.verified &&

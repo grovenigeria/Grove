@@ -60,6 +60,11 @@ const mockAdminClient = {
         }),
       };
     }
+    if (table === "reconciliation_issues") {
+      return {
+        insert: () => Promise.resolve({ data: null, error: null }),
+      };
+    }
     if (table === "trees") {
       return {
         select: () => ({
@@ -173,8 +178,8 @@ describe("VelvPay integration & webhook security", () => {
     global.fetch = originalFetch;
   });
 
-  it("shows VelvPay processor display name when PAYMENT_PROVIDER=velvpay", () => {
-    expect(getPaymentProcessorDisplayName()).toBe("VelvPay");
+  it("shows bank transfer via VelvPay processor display name when PAYMENT_PROVIDER=velvpay", () => {
+    expect(getPaymentProcessorDisplayName()).toBe("bank transfer via VelvPay");
   });
 
   it("generates OpenSSL Salted__ AES-256-CBC api-key token and initializes checkout", async () => {

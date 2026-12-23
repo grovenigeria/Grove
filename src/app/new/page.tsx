@@ -46,7 +46,9 @@ function NewTreeForm() {
   const [purpose, setPurpose] = useState<PurposeId>(validPurpose);
   const [title, setTitle] = useState("");
   const [theme, setTheme] = useState<TreeThemeId>("pop");
-  const [maxBoxesPerGift, setMaxBoxesPerGift] = useState(50);
+  const [serverMaxBoxes, setServerMaxBoxes] = useState(200);
+  const [maxBoxesPerGift, setMaxBoxesPerGift] = useState(200);
+  const [showOnLeaderboard, setShowOnLeaderboard] = useState(true);
   const [isAmountsPublic, setIsAmountsPublic] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +82,10 @@ function NewTreeForm() {
           }
           if (typeof info.username === "string" && info.username.length >= 3) {
             setExistingUsername(info.username);
+          }
+          if (typeof info.maxBoxesPerGift === "number" && info.maxBoxesPerGift >= 1) {
+            setServerMaxBoxes(info.maxBoxesPerGift);
+            setMaxBoxesPerGift(info.maxBoxesPerGift);
           }
         }
       } catch {
@@ -152,7 +158,8 @@ function NewTreeForm() {
           purpose,
           theme,
           mode: "boxes",
-          maxBoxesPerGift: Number(maxBoxesPerGift) || 50,
+          maxBoxesPerGift: Number(maxBoxesPerGift) || serverMaxBoxes,
+          showOnLeaderboard,
         }),
       });
       const data = await res.json();
@@ -238,8 +245,11 @@ function NewTreeForm() {
                   htmlFor="legacy-username"
                   className="mb-1.5 block text-sm font-bold text-[#111]"
                 >
-                  Choose your Grove username
+                  Choose your username
                 </label>
+                <p className="mb-2 text-xs font-medium text-[#111]/70">
+                  Set this once — it becomes your Grove link.
+                </p>
                 <div className="flex items-center gap-2">
                   <span className="rounded-[12px] border-[2px] border-[#111] bg-[#FFF8E7] px-3 py-3 text-xs font-bold sm:text-sm">
                     grove.ng/
@@ -329,7 +339,24 @@ function NewTreeForm() {
               </div>
             </div>
 
-            {/* Privacy toggle */}
+            {/* Privacy & Leaderboard toggles */}
+            <label className="flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] border-[2px] border-[#111] bg-[#FFF8E7] p-3">
+              <input
+                type="checkbox"
+                checked={showOnLeaderboard}
+                onChange={(e) => setShowOnLeaderboard(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#12372A]"
+              />
+              <span>
+                <span className="block text-xs font-bold">
+                  Show my tree on the public Top Trees board
+                </span>
+                <span className="block text-[11px] font-medium text-[#111]/70">
+                  Only your tree title, link, and box count appear—never naira amounts.
+                </span>
+              </span>
+            </label>
+
             <label className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] border-[2px] border-[#111] bg-[#FFF8E7] p-3">
               <input
                 type="checkbox"
@@ -351,13 +378,13 @@ function NewTreeForm() {
               </div>
               <div>
                 <label htmlFor="max-boxes" className="mb-1.5 block text-xs font-bold uppercase">
-                  Max boxes per gift (1 – 50)
+                  Max boxes per gift (1 – {serverMaxBoxes})
                 </label>
                 <input
                   id="max-boxes"
                   type="number"
                   min={1}
-                  max={50}
+                  max={serverMaxBoxes}
                   value={maxBoxesPerGift}
                   onChange={(e) => setMaxBoxesPerGift(Number(e.target.value))}
                   className="nb-input w-full px-3.5 py-2.5 text-sm font-bold tabular-nums"

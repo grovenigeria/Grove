@@ -66,6 +66,34 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  if (scope === "top_trees") {
+    const topLimit = Math.min(10, limit);
+    let rows: Array<{ rank: number; slug: string; title: string; boxes: number }> = [];
+    const { data, error } = await admin.rpc("get_top_trees", {
+      p_limit: topLimit,
+      p_offset: 0,
+    });
+    if (!error && Array.isArray(data)) {
+      rows = data;
+    } else {
+      const { data: fallbackData } = await admin.rpc("get_fastest_growing_trees", {
+        p_limit: topLimit,
+        p_offset: 0,
+      });
+      rows = Array.isArray(fallbackData) ? fallbackData : [];
+    }
+
+    const trees: LeaderboardTreeRow[] = rows.map(
+      (r: { rank: number; slug: string; title: string; boxes: number }) => ({
+        rank: Number(r.rank),
+        slug: String(r.slug),
+        title: String(r.title),
+        boxes: Number(r.boxes),
+      })
+    );
+    return NextResponse.json({ trees }, { headers });
+  }
+
   if (scope === "tree" && treeId) {
     if (treeId === "00000000-0000-4000-8000-000000000001") {
       return NextResponse.json(

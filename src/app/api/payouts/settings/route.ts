@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
 
   const authCheck = checkRecentAuth({
     user,
-    accessToken: session?.access_token,
+    session,
     maxAgeMs: getRecentAuthMaxAgeMs(),
   });
 
@@ -92,6 +92,9 @@ export async function POST(req: NextRequest) {
     ageSec: authCheck.ageSec,
     limitSec: authCheck.limitSec,
     source: authCheck.source,
+    reason: authCheck.reason,
+    hasSession: Boolean(session),
+    ...authCheck.diagnostics,
   });
 
   if (!authCheck.ok) {

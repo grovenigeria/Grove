@@ -4,6 +4,7 @@ import { Footer } from "@/components/Footer";
 import { HeroSection } from "@/components/home/HeroSection";
 import { HangingTagsSection } from "@/components/home/HangingTagsSection";
 import { SeeItLiveSection } from "@/components/home/SeeItLiveSection";
+import { TopTreesSection } from "@/components/home/TopTreesSection";
 import { HomeRestSections } from "@/components/home/HomeRestSections";
 
 export const metadata: Metadata = {
@@ -20,6 +21,7 @@ export default function HomePage() {
         <HeroSection />
         <HangingTagsSection />
         <SeeItLiveSection />
+        <TopTreesSection />
         <HomeRestSections />
       </main>
       <Footer />

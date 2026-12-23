@@ -373,8 +373,23 @@ export function PublicTreeView({
           </div>
         </div>
 
+        {/* Ended / Frozen Banner */}
+        {(!tree.is_active || Boolean(tree.deleted_at)) ? (
+          <div className="mx-auto max-w-[540px] rounded-[16px] border-[2px] border-[#111] bg-[#FFE27A] p-4 text-center text-sm font-bold text-[#111]">
+            This tree has ended. New gifts are closed, and past wishes remain visible.
+          </div>
+        ) : tree.is_frozen ? (
+          <div className="mx-auto max-w-[540px] rounded-[16px] border-[2px] border-[#111] bg-[#FF6B35]/20 p-4 text-center text-sm font-bold text-[#111]">
+            This tree is temporarily paused and cannot accept gifts right now.
+          </div>
+        ) : null}
+
         {/* Two equal buttons under the tree, no icons */}
-        <div className="mx-auto grid max-w-[540px] grid-cols-2 gap-3">
+        <div
+          className={`mx-auto grid max-w-[540px] gap-3 ${
+            !tree.is_active || Boolean(tree.deleted_at) ? "grid-cols-1" : "grid-cols-2"
+          }`}
+        >
           <button
             type="button"
             onClick={handleShare}
@@ -382,15 +397,17 @@ export function PublicTreeView({
           >
             {copiedShare ? "Link Copied!" : "Share"}
           </button>
-          <button
-            type="button"
-            disabled={Boolean(tree.is_frozen)}
-            onClick={() => setIsDropOpen(true)}
-            className="nb-btn flex min-h-[52px] items-center justify-center whitespace-nowrap rounded-[20px] px-4 text-base font-bold text-[#111] disabled:opacity-50"
-            style={{ backgroundColor: "var(--theme-accent)" }}
-          >
-            Drop a Gift
-          </button>
+          {tree.is_active && !tree.deleted_at && (
+            <button
+              type="button"
+              disabled={Boolean(tree.is_frozen)}
+              onClick={() => setIsDropOpen(true)}
+              className="nb-btn flex min-h-[52px] items-center justify-center whitespace-nowrap rounded-[20px] px-4 text-base font-bold text-[#111] disabled:opacity-50"
+              style={{ backgroundColor: "var(--theme-accent)" }}
+            >
+              Drop a Gift
+            </button>
+          )}
         </div>
 
         {/* Share Card Snapshot & Haptics Toggle */}

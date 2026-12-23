@@ -43,7 +43,7 @@ export function getPaymentProvider(): PaymentProviderId {
 export function getPaymentProcessorDisplayName(): string {
   const provider = getPaymentProvider();
   if (provider === "paystack") return "Paystack";
-  if (provider === "velvpay") return "VelvPay";
+  if (provider === "velvpay") return "bank transfer via VelvPay";
   return "our payment processor";
 }
 
@@ -62,6 +62,23 @@ export function isPaymentTestMode(): boolean {
   return false;
 }
 
+export type VelvPayMode = "virtual_account" | "checkout";
+
+export function getVelvPayMode(): VelvPayMode {
+  const raw = process.env.VELVPAY_MODE?.trim().toLowerCase();
+  return raw === "checkout" ? "checkout" : "virtual_account";
+}
+
+export function getVelvPayFallbackEmail(): string {
+  return process.env.VELVPAY_FALLBACK_EMAIL?.trim() || "hello@mail.grove.ng";
+}
+
+export function getVelvPayVaValidityMinutes(): number {
+  const raw = Number(process.env.VELVPAY_VA_VALIDITY_MINUTES ?? "30");
+  if (!Number.isFinite(raw)) return 30;
+  return Math.max(5, Math.min(60, Math.floor(raw)));
+}
+
 export function getVelvPayConfig() {
   return {
     baseUrl: (
@@ -74,6 +91,9 @@ export function getVelvPayConfig() {
     webhookSecret: process.env.VELVPAY_WEBHOOK_SECRET ?? "",
     encryptionKey: process.env.VELVPAY_ENCRYPTION_KEY || process.env.VELVPAY_SECRET_KEY || "",
     merchantPayerInfoEnabled: process.env.VELVPAY_MERCHANT_PAYER_INFO === "true",
+    mode: getVelvPayMode(),
+    fallbackEmail: getVelvPayFallbackEmail(),
+    vaValidityMinutes: getVelvPayVaValidityMinutes(),
   };
 }
 
@@ -173,8 +193,8 @@ export function getMaxGiftKobo(): number {
 }
 
 export function getMaxBoxesPerGift(): number {
-  const raw = Number(process.env.MAX_BOXES_PER_GIFT ?? "50");
-  return Number.isFinite(raw) && raw >= 1 && raw <= 100 ? Math.floor(raw) : 50;
+  const raw = Number(process.env.MAX_BOXES_PER_GIFT ?? "200");
+  return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 200;
 }
 
 export function getGiftInitIpLimit(): number {

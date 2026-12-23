@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import type { GiftTier, PublicGift, TreeMode } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
@@ -23,7 +24,7 @@ interface DropGiftModalProps {
   onDemoGiftConfirmed?: (gift: PublicGift) => void;
 }
 
-const QUICK_BOX_COUNTS = [1, 5, 10, 25, 50];
+const QUICK_BOX_COUNTS = [1, 5, 10, 25, 50, 100];
 
 export function DropGiftModal({
   isOpen,
@@ -32,11 +33,12 @@ export function DropGiftModal({
   treeId,
   mode = "boxes",
   boxPriceKobo = 100000,
-  maxBoxesPerGift = 50,
+  maxBoxesPerGift = 200,
   platformFeePercent = 4,
   tiers,
   onDemoGiftConfirmed,
 }: DropGiftModalProps) {
+  const router = useRouter();
   const tiersEnabled = process.env.NEXT_PUBLIC_TIERS_MODE_ENABLED === "true";
   const effectiveMode: TreeMode = tiersEnabled && mode === "tiers" ? "tiers" : "boxes";
   const [selectedTierId, setSelectedTierId] = useState<string>(tiers[0]?.id ?? "");
@@ -53,6 +55,16 @@ export function DropGiftModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successGift, setSuccessGift] = useState<PublicGift | null>(null);
+  const [vaState, setVaState] = useState<{
+    reference: string;
+    amountKobo: number;
+    accountNumber: string;
+    bankName: string;
+    expiresAt: string;
+  } | null>(null);
+  const [vaExpired, setVaExpired] = useState(false);
+  const [vaSecondsLeft, setVaSecondsLeft] = useState(0);
+  const [copiedAcct, setCopiedAcct] = useState(false);
 
   const isTestMode = usePaymentTestMode();
   const selectedTier = tiers.find((t) => t.id === selectedTierId) ?? tiers[0];
@@ -67,9 +79,84 @@ export function DropGiftModal({
 
   function handleClose() {
     setSuccessGift(null);
+    setVaState(null);
+    setVaExpired(false);
     setError(null);
     onClose();
   }
+
+  // Countdown + 4s status polling for VelvPay dynamic virtual account
+  useEffect(() => {
+    if (!isOpen || !vaState || successGift) return;
+
+    const updateClock = () => {
+      const diffSec = Math.max(
+        0,
+        Math.floor((new Date(vaState.expiresAt).getTime() - Date.now()) / 1000)
+      );
+      setVaSecondsLeft(diffSec);
+      if (diffSec === 0) setVaExpired(true);
+    };
+    updateClock();
+    const clockId = setInterval(updateClock, 1000);
+
+    const pollStatus = async () => {
+      try {
+        const res = await fetch(
+          `/api/gifts/status?ref=${encodeURIComponent(vaState.reference)}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json.status === "confirmed") {
+          triggerHaptic("giftSent");
+          const confirmedGift: PublicGift = {
+            id: vaState.reference,
+            tree_id: treeId,
+            tier_id: null,
+            giver_name: isAnonymous ? "Anonymous" : giverName.trim() || "Friend",
+            is_anonymous: isAnonymous,
+            message: message.trim() || null,
+            ornament_type:
+              quantity >= 25
+                ? "heart"
+                : quantity >= 10
+                  ? "fruit"
+                  : quantity >= 2
+                    ? "lantern"
+                    : "leaf",
+            quantity,
+            slot_index: 0,
+            is_hidden: false,
+            created_at: new Date().toISOString(),
+          };
+          setVaState(null);
+          setSuccessGift(confirmedGift);
+          router.refresh();
+        } else if (json.status === "expired" || json.status === "failed") {
+          setVaExpired(true);
+        }
+      } catch {
+        // Ignore transient poll error
+      }
+    };
+
+    const pollId = setInterval(() => void pollStatus(), 4000);
+    return () => {
+      clearInterval(clockId);
+      clearInterval(pollId);
+    };
+  }, [
+    isOpen,
+    vaState,
+    successGift,
+    treeId,
+    isAnonymous,
+    giverName,
+    message,
+    quantity,
+    router,
+  ]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -148,7 +235,18 @@ export function DropGiftModal({
         return;
       }
 
-      if (data.authorizationUrl) {
+      if (data.mode === "virtual_account" && data.accountNumber) {
+        setTurnstileResetKey((k) => k + 1);
+        setVaExpired(false);
+        setVaState({
+          reference: String(data.reference),
+          amountKobo: Number(data.amountKobo),
+          accountNumber: String(data.accountNumber),
+          bankName: String(data.bankName),
+          expiresAt: String(data.expiresAt),
+        });
+        setLoading(false);
+      } else if (data.authorizationUrl) {
         setTurnstileResetKey((k) => k + 1);
         window.location.href = data.authorizationUrl;
       } else {
@@ -187,9 +285,13 @@ export function DropGiftModal({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="drop-gift-title" className="font-display text-2xl">
-                  {successGift ? "Gift landed on the tree" : "Drop a gift"}
+                  {successGift
+                    ? "Gift landed on the tree"
+                    : vaState
+                      ? "Pay by bank transfer"
+                      : "Drop a gift"}
                 </h2>
-                {!successGift && (
+                {!successGift && !vaState && (
                   <p className="mt-1 text-sm text-[#111]/70">
                     No login needed. Your gift hangs on the tree with your wish.
                   </p>
@@ -212,7 +314,80 @@ export function DropGiftModal({
               </button>
             </div>
 
-            {successGift ? (
+            {vaState ? (
+              <div className="mt-5 space-y-4">
+                <p className="text-sm font-bold text-[#111]/80">
+                  Pay by bank transfer. Transfer exactly this amount. Payments by VelvPay.
+                </p>
+
+                <div className="rounded-[18px] border-[2px] border-[#111] bg-[#FFF6E5] p-5 text-center shadow-[3px_3px_0_#111]">
+                  <div className="text-xs font-bold uppercase text-[#111]/65">
+                    Transfer exact amount
+                  </div>
+                  <div className="mt-1 font-display text-4xl text-[#12372A] tabular-nums">
+                    {formatNaira(vaState.amountKobo)}
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-[18px] border-[2px] border-[#111] bg-white p-4">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase text-[#111]/60">
+                      Bank Name
+                    </div>
+                    <div className="text-base font-extrabold text-[#111]">
+                      {vaState.bankName}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 border-t border-[#111]/15 pt-3">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase text-[#111]/60">
+                        Account Number
+                      </div>
+                      <div className="font-body text-2xl font-extrabold tracking-wider text-[#111] tabular-nums">
+                        {vaState.accountNumber}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(vaState.accountNumber);
+                        setCopiedAcct(true);
+                        setTimeout(() => setCopiedAcct(false), 2000);
+                      }}
+                      className="nb-btn min-h-[44px] bg-[#FFE27A] px-4 text-xs font-bold text-[#111]"
+                    >
+                      {copiedAcct ? "Copied!" : "Copy"}
+                    </button>
+                  </div>
+                </div>
+
+                {vaExpired ? (
+                  <div className="space-y-3 rounded-[16px] border-[2px] border-[#111] bg-[#FF6B35]/20 p-4 text-center">
+                    <p className="text-sm font-bold text-[#111]">
+                      This account has expired. Start again.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVaState(null);
+                        setVaExpired(false);
+                      }}
+                      className="nb-btn min-h-[44px] bg-[#FF6B35] px-5 text-sm font-bold text-[#111]"
+                    >
+                      Start again
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between rounded-[14px] border-[2px] border-[#111] bg-[#7BD389]/35 px-4 py-3 text-xs font-bold">
+                    <span>Waiting for your transfer…</span>
+                    <span className="tabular-nums">
+                      {Math.floor(vaSecondsLeft / 60)}:
+                      {String(vaSecondsLeft % 60).padStart(2, "0")}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ) : successGift ? (
               <div className="mt-6 space-y-5 text-center">
                 <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-[20px] border-[2px] border-[#111] bg-[#FFF6E5]">
                   {mode === "boxes" ? (
@@ -304,10 +479,14 @@ export function DropGiftModal({
                               : "bg-white text-[#111] hover:bg-[#FFF6E5]"
                           }`}
                         >
-                          ×{n} ({formatNaira(n * boxPriceKobo)})
+                          ×{n} ({formatNaira(n * effectiveBoxPriceKobo)})
                         </button>
                       ))}
                     </div>
+                    <p className="mt-2 text-xs font-bold text-[#12372A] tabular-nums">
+                      Selected: {quantity} {quantity === 1 ? "box" : "boxes"} ={" "}
+                      {formatNaira(baseKobo)}
+                    </p>
                   </div>
                 ) : (
                   <div>
@@ -389,7 +568,7 @@ export function DropGiftModal({
 
                 <div>
                   <label htmlFor="gift-email" className="mb-1.5 block text-sm font-bold">
-                    Receipt email (optional)
+                    Email for your receipt (optional)
                   </label>
                   <input
                     id="gift-email"

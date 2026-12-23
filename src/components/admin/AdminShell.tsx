@@ -120,12 +120,16 @@ export interface AdminDataset {
   }>;
   reconciliationIssues: Array<{
     id: string;
+    gift_id?: string | null;
     payment_ref: string;
+    velv_reference?: string | null;
+    velv_transaction_id?: string | null;
     issue_type: string;
     expected_kobo: number;
     actual_kobo: number;
     detail: string | null;
     resolved: boolean;
+    resolution?: string | null;
     created_at: string;
   }>;
   webhookLogs: Array<{

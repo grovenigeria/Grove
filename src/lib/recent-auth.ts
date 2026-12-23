@@ -2,7 +2,15 @@ export interface RecentAuthResult {
   ok: boolean;
   ageSec: number | null;
   limitSec: number;
-  source: "amr" | "last_sign_in_at" | "iat" | "none";
+  source: "amr" | "last_sign_in_at" | "iat" | "session_created" | "none";
+  reason: "within_limit" | "expired" | "no_timestamp";
+  diagnostics: {
+    hasAccessToken: boolean;
+    hasAmr: boolean;
+    hasLastSignInAt: boolean;
+    hasIat: boolean;
+    hasSessionIssued: boolean;
+  };
 }
 
 function decodeJwtPayload(token: string | null | undefined): Record<string, unknown> | null {
@@ -20,27 +28,38 @@ function decodeJwtPayload(token: string | null | undefined): Record<string, unkn
   }
 }
 
+function toMs(ts: number): number {
+  return ts > 1e12 ? ts : ts * 1000;
+}
+
 /**
  * Evaluates whether the user has authenticated recently enough for sensitive actions.
- * Checks JWT `amr` timestamps (updated on OTP-code and password logins even when
- * `user.last_sign_in_at` lags) and `user.last_sign_in_at`, falling back to `iat` only
- * when neither `amr` nor `last_sign_in_at` is present.
+ * - When JWT `amr` is present, uses max(`amr.timestamp`, `user.last_sign_in_at`) so token
+ *   refreshes on stale sessions cannot bypass re-auth.
+ * - When `amr` is absent (e.g. certain OTP/SSR flows), falls back to the freshest of
+ *   `user.last_sign_in_at`, JWT `iat`, and `session` creation (`expires_at - expires_in`).
  */
 export function checkRecentAuth(params: {
   user: { last_sign_in_at?: string | null };
   accessToken?: string | null;
+  session?: {
+    access_token?: string | null;
+    expires_at?: number | null;
+    expires_in?: number | null;
+  } | null;
   maxAgeMs: number;
   nowMs?: number;
 }): RecentAuthResult {
   const nowMs = params.nowMs ?? Date.now();
   const limitSec = Math.round(params.maxAgeMs / 1000);
+  const token = params.accessToken ?? params.session?.access_token ?? null;
 
   const parsedLastSignIn = params.user.last_sign_in_at
     ? Date.parse(params.user.last_sign_in_at)
     : 0;
-  const lastSignInMs = Number.isFinite(parsedLastSignIn) ? parsedLastSignIn : 0;
+  const lastSignInMs = Number.isFinite(parsedLastSignIn) && parsedLastSignIn > 0 ? parsedLastSignIn : 0;
 
-  const payload = decodeJwtPayload(params.accessToken);
+  const payload = decodeJwtPayload(token);
   let amrMaxMs = 0;
   if (Array.isArray(payload?.amr)) {
     for (const entry of payload.amr) {
@@ -50,41 +69,83 @@ export function checkRecentAuth(params: {
         typeof (entry as { timestamp?: unknown }).timestamp === "number" &&
         Number.isFinite((entry as { timestamp: number }).timestamp)
       ) {
-        const tsMs = (entry as { timestamp: number }).timestamp * 1000;
+        const tsMs = toMs((entry as { timestamp: number }).timestamp);
         if (tsMs > amrMaxMs) amrMaxMs = tsMs;
       }
     }
   }
 
   const iatMs =
-    typeof payload?.iat === "number" && Number.isFinite(payload.iat)
-      ? payload.iat * 1000
+    typeof payload?.iat === "number" && Number.isFinite(payload.iat) && payload.iat > 0
+      ? toMs(payload.iat)
       : 0;
+
+  const expiresAt = params.session?.expires_at;
+  const expiresIn = params.session?.expires_in;
+  const sessionIssuedMs =
+    typeof expiresAt === "number" &&
+    Number.isFinite(expiresAt) &&
+    typeof expiresIn === "number" &&
+    Number.isFinite(expiresIn) &&
+    expiresAt > expiresIn
+      ? (expiresAt - expiresIn) * 1000
+      : 0;
+
+  const diagnostics = {
+    hasAccessToken: Boolean(token),
+    hasAmr: amrMaxMs > 0,
+    hasLastSignInAt: lastSignInMs > 0,
+    hasIat: iatMs > 0,
+    hasSessionIssued: sessionIssuedMs > 0,
+  };
 
   let authMs = 0;
   let source: RecentAuthResult["source"] = "none";
 
-  if (amrMaxMs >= lastSignInMs && amrMaxMs > 0) {
-    authMs = amrMaxMs;
-    source = "amr";
-  } else if (lastSignInMs > 0) {
-    authMs = lastSignInMs;
-    source = "last_sign_in_at";
-  } else if (iatMs > 0) {
-    authMs = iatMs;
-    source = "iat";
+  if (amrMaxMs > 0) {
+    if (amrMaxMs >= lastSignInMs) {
+      authMs = amrMaxMs;
+      source = "amr";
+    } else {
+      authMs = lastSignInMs;
+      source = "last_sign_in_at";
+    }
+  } else {
+    // No `amr` claim available: pick the freshest among last_sign_in_at, iat, and session creation
+    const candidates: Array<{ ms: number; src: RecentAuthResult["source"] }> = [
+      { ms: lastSignInMs, src: "last_sign_in_at" },
+      { ms: iatMs, src: "iat" },
+      { ms: sessionIssuedMs, src: "session_created" },
+    ];
+    for (const c of candidates) {
+      if (c.ms > authMs) {
+        authMs = c.ms;
+        source = c.src;
+      }
+    }
   }
 
   if (authMs <= 0) {
-    return { ok: false, ageSec: null, limitSec, source: "none" };
+    return {
+      ok: false,
+      ageSec: null,
+      limitSec,
+      source: "none",
+      reason: "no_timestamp",
+      diagnostics,
+    };
   }
 
   const ageMs = Math.max(0, nowMs - authMs);
   const ageSec = Math.round(ageMs / 1000);
+  const ok = ageMs <= params.maxAgeMs;
+
   return {
-    ok: ageMs <= params.maxAgeMs,
+    ok,
     ageSec,
     limitSec,
     source,
+    reason: ok ? "within_limit" : "expired",
+    diagnostics,
   };
 }

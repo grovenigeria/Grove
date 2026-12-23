@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { FIXED_BOX_PRICE_KOBO } from "@/lib/env";
+import { FIXED_BOX_PRICE_KOBO, getMaxBoxesPerGift } from "@/lib/env";
 import { isValidSlug, sanitizeUserText } from "@/lib/security";
 import { isBlockedSlugOrTitle } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
@@ -40,7 +40,8 @@ const createTreeSchema = z
     theme: z.enum(["pop", "calm", "festive"]).default("pop"),
     mode: z.enum(["boxes", "tiers"]).default("boxes"),
     boxPriceNaira: z.number().int().optional(), // ignored; server enforces FIXED_BOX_PRICE_KOBO
-    maxBoxesPerGift: z.number().int().min(1).max(50).default(50),
+    maxBoxesPerGift: z.number().int().min(1).optional(),
+    showOnLeaderboard: z.boolean().default(true),
     goalNaira: z.number().int().min(1000).max(50000000).nullable().optional(),
     tiers: z.array(tierInputSchema).min(1).max(6).optional(),
   })
@@ -81,6 +82,7 @@ export async function GET(req: NextRequest) {
       hasActiveTree: Boolean(treeRes.data),
       activeSlug: treeRes.data?.slug ?? null,
       username: userRes.data?.username ?? metaUsername ?? null,
+      maxBoxesPerGift: getMaxBoxesPerGift(),
     });
   }
 
@@ -174,7 +176,20 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { purpose, theme, mode, maxBoxesPerGift, goalNaira, tiers } = parsed.data;
+  const serverMaxBoxes = getMaxBoxesPerGift();
+  const {
+    purpose,
+    theme,
+    mode,
+    maxBoxesPerGift: requestedMaxBoxes,
+    showOnLeaderboard,
+    goalNaira,
+    tiers,
+  } = parsed.data;
+  const maxBoxesPerGift = Math.min(
+    requestedMaxBoxes ?? serverMaxBoxes,
+    serverMaxBoxes
+  );
   const cleanTitle = sanitizeUserText(parsed.data.title, 60);
 
   const admin = createAdminClient();
@@ -277,6 +292,7 @@ export async function POST(req: NextRequest) {
       mode,
       box_price_kobo: FIXED_BOX_PRICE_KOBO,
       max_boxes_per_gift: maxBoxesPerGift,
+      show_on_leaderboard: showOnLeaderboard,
       goal_amount_kobo: goalNaira ? goalNaira * 100 : null,
       is_amounts_public: false,
       is_active: true,

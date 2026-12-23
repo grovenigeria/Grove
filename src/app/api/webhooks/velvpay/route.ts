@@ -31,6 +31,28 @@ export function verifyVelvPayWebhookSignature(
   return false;
 }
 
+function verifyVelvPayAuth(
+  req: NextRequest,
+  rawBody: string,
+  secret: string
+): boolean {
+  const signature =
+    req.headers.get("x-velvpay-signature") || req.headers.get("x-signature");
+  if (signature && verifyVelvPayWebhookSignature(rawBody, signature, secret)) {
+    return true;
+  }
+  const authHeader = req.headers.get("authorization") ?? "";
+  if (authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    const tokenBuf = Buffer.from(token, "utf8");
+    const secretBuf = Buffer.from(secret, "utf8");
+    if (tokenBuf.length === secretBuf.length && timingSafeEqual(tokenBuf, secretBuf)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function POST(req: NextRequest) {
   const clientIp =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
@@ -49,7 +71,7 @@ export async function POST(req: NextRequest) {
   const signature =
     req.headers.get("x-velvpay-signature") || req.headers.get("x-signature");
 
-  if (!verifyVelvPayWebhookSignature(rawBody, signature, webhookSecret)) {
+  if (!verifyVelvPayAuth(req, rawBody, webhookSecret)) {
     await logSecurityEvent({
       eventType: "velvpay_webhook_bad_signature",
       severity: "high",
@@ -117,11 +139,13 @@ export async function POST(req: NextRequest) {
   const ref = String(
     tx.referenceId || tx.reference || tx.txId || tx.transactionId || ""
   ).trim();
+  const txId = String(tx.transactionId || tx.txId || "").trim();
 
-  if (!ref) {
+  if (!ref && !txId) {
     return NextResponse.json({ received: true });
   }
 
+  const lookupRef = ref || txId;
   const normalizedStatus = normalizeVelvPayStatus(
     tx.status ?? payload.status ?? payload.event
   );
@@ -132,19 +156,74 @@ export async function POST(req: NextRequest) {
     .insert({
       provider: "velvpay",
       event_type: String(payload.event ?? normalizedStatus),
-      payment_ref: ref,
+      payment_ref: lookupRef,
       status: "received",
     })
     .select("id")
     .maybeSingle();
 
-  const { data: existingGift } = await admin
+  let existingGift: {
+    id: string;
+    tree_id: string;
+    payment_ref: string;
+    velv_reference?: string | null;
+    velv_transaction_id?: string | null;
+    status: string;
+    amount_kobo: number;
+    charge_kobo: number;
+    currency: string;
+    ip_hash: string | null;
+  } | null = null;
+
+  const { data: byPrimaryRef } = await admin
     .from("gifts")
-    .select("id, tree_id, status, amount_kobo, charge_kobo, currency, ip_hash")
-    .eq("payment_ref", ref)
+    .select(
+      "id, tree_id, payment_ref, velv_reference, velv_transaction_id, status, amount_kobo, charge_kobo, currency, ip_hash"
+    )
+    .eq("payment_ref", lookupRef)
     .maybeSingle();
 
+  existingGift = byPrimaryRef;
+
+  if (!existingGift && ref) {
+    const { data: byVelvRef } = await admin
+      .from("gifts")
+      .select(
+        "id, tree_id, payment_ref, velv_reference, velv_transaction_id, status, amount_kobo, charge_kobo, currency, ip_hash"
+      )
+      .eq("velv_reference", ref)
+      .maybeSingle();
+    existingGift = byVelvRef;
+  }
+
+  if (!existingGift && txId) {
+    const { data: byTxId } = await admin
+      .from("gifts")
+      .select(
+        "id, tree_id, payment_ref, velv_reference, velv_transaction_id, status, amount_kobo, charge_kobo, currency, ip_hash"
+      )
+      .eq("velv_transaction_id", txId)
+      .maybeSingle();
+    existingGift = byTxId;
+  }
+
   if (!existingGift) {
+    if (normalizedStatus === "success") {
+      await admin.from("reconciliation_issues").insert({
+        payment_ref: lookupRef,
+        issue_type: "needs_review",
+        expected_kobo: 0,
+        actual_kobo:
+          typeof tx.amount === "number"
+            ? Math.round(tx.amount)
+            : typeof tx.amountInNaira === "number"
+              ? Math.round(tx.amountInNaira * 100)
+              : 0,
+        velv_reference: ref || null,
+        velv_transaction_id: txId || null,
+        detail: "Unknown reference on VelvPay success webhook",
+      });
+    }
     if (logRow?.id) {
       await admin
         .from("webhook_logs")
@@ -222,7 +301,17 @@ export async function POST(req: NextRequest) {
       severity: "critical",
       ip: clientIp,
       path: "/api/webhooks/velvpay",
-      detail: `Ref ${ref}: expected ${expectedCharge}, got ${paidAmountKobo}`,
+      detail: `Ref ${lookupRef}: expected ${expectedCharge}, got ${paidAmountKobo}`,
+    });
+    await admin.from("reconciliation_issues").insert({
+      payment_ref: existingGift.payment_ref || lookupRef,
+      gift_id: existingGift.id,
+      issue_type: "needs_review",
+      expected_kobo: expectedCharge,
+      actual_kobo: paidAmountKobo,
+      velv_reference: existingGift.velv_reference || ref || null,
+      velv_transaction_id: existingGift.velv_transaction_id || txId || null,
+      detail: `Amount mismatch (${paidAmountKobo} vs expected ${expectedCharge})`,
     });
     if (logRow?.id) {
       await admin
@@ -230,13 +319,14 @@ export async function POST(req: NextRequest) {
         .update({ status: "failed", error_message: "Amount mismatch" })
         .eq("id", logRow.id);
     }
-    return NextResponse.json({ received: true });
+    return NextResponse.json({ received: true, needsReview: true });
   }
 
   // Re-verify with VelvPay API before confirming
+  const verifyTargetRef = existingGift.velv_reference || lookupRef;
   if (!isMockPaymentsEnabled() && secretKey) {
     try {
-      const verifyResult = await velvpayProvider.verifyTransaction(ref);
+      const verifyResult = await velvpayProvider.verifyTransaction(verifyTargetRef);
       if (
         !verifyResult.verified ||
         verifyResult.currency !== "NGN" ||
@@ -247,7 +337,17 @@ export async function POST(req: NextRequest) {
           severity: "critical",
           ip: clientIp,
           path: "/api/webhooks/velvpay",
-          detail: `VelvPay verify mismatch for ref ${ref}`,
+          detail: `VelvPay verify mismatch for ref ${lookupRef}`,
+        });
+        await admin.from("reconciliation_issues").insert({
+          payment_ref: existingGift.payment_ref || lookupRef,
+          gift_id: existingGift.id,
+          issue_type: "needs_review",
+          expected_kobo: expectedCharge,
+          actual_kobo: verifyResult.amountKobo,
+          velv_reference: existingGift.velv_reference || ref || null,
+          velv_transaction_id: existingGift.velv_transaction_id || txId || null,
+          detail: `VelvPay verify mismatch (status=${verifyResult.status}, amount=${verifyResult.amountKobo})`,
         });
         if (logRow?.id) {
           await admin
@@ -255,20 +355,22 @@ export async function POST(req: NextRequest) {
             .update({ status: "failed", error_message: "VelvPay verify mismatch" })
             .eq("id", logRow.id);
         }
-        return NextResponse.json({ received: true });
+        return NextResponse.json({ received: true, needsReview: true });
       }
     } catch (err) {
       logStructured("error", "webhook_velvpay_verify_network_error", {
-        refHash: hashIp(ref),
+        refHash: hashIp(lookupRef),
         error: String(err),
       });
       return NextResponse.json({ error: "Verification unavailable" }, { status: 500 });
     }
   }
 
+  const confirmRef = existingGift.payment_ref || lookupRef;
+
   // Confirm through the existing atomic confirmation path
   const { data: confirmedRows, error } = await admin.rpc("confirm_gift_and_assign_slot", {
-    p_payment_ref: ref,
+    p_payment_ref: confirmRef,
     p_paid_amount_kobo: paidAmountKobo,
     p_currency: "NGN",
   });
@@ -317,7 +419,7 @@ export async function POST(req: NextRequest) {
         const { data: giftRow } = await admin
           .from("gifts")
           .select("giver_name, message")
-          .eq("payment_ref", ref)
+          .eq("payment_ref", confirmRef)
           .maybeSingle();
 
         await sendGiftReceivedEmail({

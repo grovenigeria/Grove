@@ -5,6 +5,7 @@ import { useAdminData } from "@/components/admin/AdminShell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { formatNaira } from "@/lib/security";
 
 export default function AdminRiskPage() {
   const { data, runAction } = useAdminData();
@@ -85,6 +86,81 @@ export default function AdminRiskPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Needs Review (Payment Mismatches & Unknown Refs) */}
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            Needs Review ({data.reconciliationIssues.filter((i) => !i.resolved).length})
+          </CardTitle>
+          <CardDescription>
+            Under/overpayments, late transfers, or unknown references requiring manual action (re-auth required)
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2.5">
+          {data.reconciliationIssues.filter((i) => !i.resolved).length === 0 ? (
+            <p className="py-4 text-center text-xs font-medium text-[#111]/60">
+              No payments waiting for review.
+            </p>
+          ) : (
+            data.reconciliationIssues
+              .filter((i) => !i.resolved)
+              .map((issue) => (
+                <div
+                  key={issue.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-[1.5px] border-[#111] bg-[#FFE27A]/35 p-3.5 text-xs"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-[#111]">
+                      Ref: {issue.payment_ref} · Actual {formatNaira(issue.actual_kobo)} vs
+                      Expected {formatNaira(issue.expected_kobo)}
+                    </div>
+                    <div className="text-[#111]/75">
+                      {new Date(issue.created_at).toLocaleString()}
+                      {issue.velv_reference ? ` · Velv Ref: ${issue.velv_reference}` : ""}
+                      {issue.velv_transaction_id
+                        ? ` · Tx ID: ${issue.velv_transaction_id}`
+                        : ""}
+                    </div>
+                    {issue.detail && (
+                      <div className="font-medium text-[#111]/80">{issue.detail}</div>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    {issue.gift_id && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          void runAction({
+                            action: "confirm_reconciliation_issue",
+                            issueId: issue.id,
+                          })
+                        }
+                      >
+                        Confirm
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void runAction({
+                          action: "ignore_reconciliation_issue",
+                          issueId: issue.id,
+                        })
+                      }
+                    >
+                      Ignore
+                    </Button>
+                  </div>
+                </div>
+              ))
+          )}
+        </CardContent>
+      </Card>
 
       {/* Reports Queue */}
       <Card>

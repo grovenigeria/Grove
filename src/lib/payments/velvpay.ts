@@ -196,6 +196,86 @@ export function normalizeVelvPayStatus(rawStatus: unknown): string {
   return "pending";
 }
 
+export interface VelvPayVirtualAccountResult {
+  reference: string;
+  transactionId: string;
+  accountNumber: string;
+  bank: string;
+  amountKobo: number;
+  validityTime: number;
+}
+
+/**
+ * Creates a dynamic virtual account (bank transfer) via VelvPay:
+ * POST {baseUrl}/payment/collection/transaction
+ */
+export async function createVelvPayVirtualAccount(input: {
+  amountKobo: number;
+  email: string;
+  reference: string;
+  validityTime?: number;
+}): Promise<VelvPayVirtualAccountResult> {
+  const cfg = getVelvPayConfig();
+  const requestRef = input.reference || `va_${Date.now()}_${randomBytes(4).toString("hex")}`;
+  const { headers, baseUrl } = buildVelvPayHeaders(requestRef, false);
+  const validityTime = Math.max(
+    5,
+    Math.min(60, Math.floor(input.validityTime ?? cfg.vaValidityMinutes))
+  );
+
+  const res = await fetch(`${baseUrl}/payment/collection/transaction`, {
+    method: "POST",
+    headers: {
+      ...headers,
+      Authorization: `Bearer ${cfg.secretKey}`,
+    },
+    body: JSON.stringify({
+      amount: input.amountKobo,
+      isNaira: false,
+      email: input.email,
+      validityTime,
+    }),
+  });
+
+  const json = await res.json().catch(() => ({}));
+  const data = json?.data ?? {};
+  const returnedStatus = String(data?.status ?? "");
+  const returnedAmount = Number(data?.amount);
+  const accountNumber = typeof data?.accountNumber === "string" ? data.accountNumber.trim() : "";
+  const bank = typeof data?.bank === "string" ? data.bank.trim() : "";
+
+  if (
+    !res.ok ||
+    json?.status !== "success" ||
+    returnedStatus !== "00" ||
+    !Number.isFinite(returnedAmount) ||
+    returnedAmount !== input.amountKobo ||
+    !accountNumber ||
+    !bank
+  ) {
+    logStructured("error", "velvpay.virtual_account_failed", {
+      httpStatus: res.status,
+      sentAmountKobo: input.amountKobo,
+      returnedAmount: Number.isFinite(returnedAmount) ? returnedAmount : null,
+      velvStatus: returnedStatus || json?.status || null,
+      velvMessage: String(data?.message || json?.msg || json?.message || "unknown"),
+      reference: requestRef,
+    });
+    throw new Error("We couldn't start your payment. Please try again in a moment.");
+  }
+
+  return {
+    reference: String(data.reference || requestRef),
+    transactionId: String(data.transactionId || ""),
+    accountNumber,
+    bank,
+    amountKobo: returnedAmount,
+    validityTime: Number.isFinite(Number(data.validityTime))
+      ? Number(data.validityTime)
+      : validityTime,
+  };
+}
+
 export const velvpayProvider: PaymentProvider = {
   id: "velvpay",
 

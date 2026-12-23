@@ -65,6 +65,7 @@ export function Footer() {
                 <ul className="mt-4 space-y-2.5 text-sm font-medium text-[#FFF6E5]/85">
                   <li><Link href="/how-it-works" className="hover:text-[#FF6B35]">How it works</Link></li>
                   <li><Link href="/features" className="hover:text-[#FF6B35]">Features</Link></li>
+                  <li><Link href="/leaderboard" className="hover:text-[#FF6B35]">Leaderboard</Link></li>
                   <li><Link href="/pricing" className="hover:text-[#FF6B35]">Pricing</Link></li>
                   <li><Link href="/demo" className="hover:text-[#FF6B35]">Live demo</Link></li>
                   <li><Link href="/new" className="hover:text-[#FF6B35]">Plant a tree</Link></li>

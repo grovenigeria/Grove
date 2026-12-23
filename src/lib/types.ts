@@ -64,6 +64,7 @@ export interface TreeRecord {
   goal_amount_kobo: number | null;
   is_amounts_public: boolean;
   include_wishes_on_share?: boolean;
+  show_on_leaderboard?: boolean;
   is_active: boolean;
   is_frozen?: boolean;
   deleted_at?: string | null;

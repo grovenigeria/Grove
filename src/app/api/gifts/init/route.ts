@@ -22,15 +22,19 @@ import {
   getMaxGiftKobo,
   getMinGiftKobo,
   getPlatformFeePercent,
+  getVelvPayFallbackEmail,
+  getVelvPayMode,
+  getVelvPayVaValidityMinutes,
   isMockPaymentsEnabled,
 } from "@/lib/env";
 import { getPaymentClient } from "@/lib/payments";
+import { createVelvPayVirtualAccount } from "@/lib/payments/velvpay";
 
 const initGiftSchema = z
   .object({
     treeId: z.string().uuid(),
     tierId: z.string().uuid().optional(),
-    quantity: z.number().int().min(1).max(100).optional(),
+    quantity: z.number().int().min(1).optional(),
     giverName: z.string().max(40).optional(),
     isAnonymous: z.boolean().default(false),
     showOnLeaderboard: z.boolean().default(false),
@@ -267,7 +271,7 @@ export async function POST(req: NextRequest) {
   const chargeKobo = coverFee ? amountKobo + feeKobo : amountKobo;
 
   const paymentRef = `grv_${Date.now()}_${randomBytes(6).toString("hex")}`;
-  const customerEmail = giverEmail?.trim() || "gifts@grove.ng";
+  const customerEmail = giverEmail?.trim() || getVelvPayFallbackEmail();
 
   const { data: gift, error: insertError } = await admin
     .from("gifts")
@@ -321,6 +325,50 @@ export async function POST(req: NextRequest) {
 
   try {
     const paymentClient = getPaymentClient();
+
+    if (paymentClient.id === "velvpay" && getVelvPayMode() === "virtual_account") {
+      const vaRef = `va_${Date.now()}_${randomBytes(6).toString("hex")}`;
+      const va = await createVelvPayVirtualAccount({
+        amountKobo: chargeKobo,
+        email: customerEmail,
+        reference: vaRef,
+        validityTime: getVelvPayVaValidityMinutes(),
+      });
+      const expiresAt = new Date(Date.now() + va.validityTime * 60 * 1000).toISOString();
+
+      await admin
+        .from("gifts")
+        .update({
+          velv_reference: va.reference,
+          velv_transaction_id: va.transactionId || null,
+          va_account_number: va.accountNumber,
+          va_bank_name: va.bank,
+          va_expires_at: expiresAt,
+        })
+        .eq("id", gift.id);
+
+      await logAuditEvent({
+        actorId: null,
+        actorEmail: null,
+        actorRole: "system",
+        action: "gift_va_initialized",
+        targetType: "gift",
+        targetId: gift.id,
+        ip: client.ip ?? undefined,
+        metadata: { provider: "velvpay", tree_id: tree.id, quantity },
+      });
+
+      return NextResponse.json({
+        mode: "virtual_account",
+        reference: paymentRef,
+        amountKobo: chargeKobo,
+        accountNumber: va.accountNumber,
+        bankName: va.bank,
+        expiresAt,
+        mock: false,
+      });
+    }
+
     const result = await paymentClient.initializeCheckout({
       email: customerEmail,
       amountKobo: chargeKobo,
