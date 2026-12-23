@@ -341,14 +341,7 @@ export function Navbar({ overlay = false }: { overlay?: boolean }) {
             <div className="mx-auto max-w-[1240px] space-y-5">
               {/* Primary 2-col Navigation Grid */}
               <div className="grid grid-cols-2 gap-2">
-                {[
-                  { href: "/how-it-works", label: "How it works" },
-                  { href: "/features", label: "Features" },
-                  { href: "/pricing", label: "Pricing" },
-                  { href: "/security", label: "Security" },
-                  { href: "/faq", label: "FAQ" },
-                  { href: "/demo", label: "Live demo" },
-                ].map((item, idx) => {
+                {[...NAV_LINKS, { href: "/demo", label: "Live demo" }].map((item, idx) => {
                   const active = pathname === item.href;
                   return (
                     <motion.div
