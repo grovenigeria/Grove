@@ -65,7 +65,9 @@ export function isPaymentTestMode(): boolean {
 export function getVelvPayConfig() {
   return {
     baseUrl: (
-      process.env.VELVPAY_BASE_URL || "https://api.velvpay.com/api/v1/service"
+      process.env.VELVPAY_API_BASE_URL ||
+      process.env.VELVPAY_BASE_URL ||
+      "https://api.velvpay.com/api/v1/service"
     ).replace(/\/$/, ""),
     publicKey: process.env.VELVPAY_PUBLIC_KEY ?? "",
     secretKey: process.env.VELVPAY_SECRET_KEY ?? "",
@@ -97,6 +99,9 @@ export function validateRuntimeEnv(): void {
   const provider = getPaymentProvider();
 
   if (process.env.NODE_ENV === "production") {
+    if (process.env.BANK_RESOLVER_PROVIDER?.trim().toLowerCase() === "mock") {
+      throw new Error("BANK_RESOLVER_PROVIDER=mock is forbidden in production.");
+    }
     if (
       (process.env.MOCK_PAYMENTS === "true" || provider === "mock") &&
       process.env.ALLOW_MOCK_IN_PROD !== "true"
@@ -200,6 +205,12 @@ export function getNewAccountHoldDays(): number {
 export function getDailyPayoutCapKobo(): number {
   const raw = Number(process.env.DAILY_PAYOUT_CAP_KOBO ?? "50000000");
   return Number.isFinite(raw) && raw > 0 ? raw : 50000000; // ₦500,000 default
+}
+
+export function getRecentAuthMaxAgeMs(): number {
+  const raw = Number(process.env.RECENT_AUTH_MAX_AGE_MINUTES ?? "15");
+  const mins = Number.isFinite(raw) && raw >= 1 && raw <= 1440 ? raw : 15;
+  return mins * 60 * 1000;
 }
 
 export function getPaystackWebhookSecret(): string {

@@ -6,6 +6,10 @@ import { verifySameOrigin } from "@/lib/csrf";
 import { rateLimitSliding } from "@/lib/rate-limit";
 import { logAuditEvent } from "@/lib/logger";
 import { getDailyPayoutCapKobo, getNewAccountHoldDays } from "@/lib/env";
+import {
+  getBankResolverProviderId,
+  isSavedAccountVerified,
+} from "@/lib/bank-resolver";
 
 const payoutRequestSchema = z
   .object({
@@ -73,7 +77,7 @@ export async function POST(req: NextRequest) {
   const { data: ownerProfile } = await admin
     .from("users")
     .select(
-      "bank_name, account_number, account_name, payout_cooldown_until, is_banned, created_at"
+      "bank_code, bank_name, account_number, account_name, payout_cooldown_until, is_banned, created_at"
     )
     .eq("id", user.id)
     .maybeSingle();
@@ -82,9 +86,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Account restricted from payouts." }, { status: 403 });
   }
 
-  if (!ownerProfile?.bank_name || !ownerProfile?.account_number) {
+  if (!ownerProfile || !isSavedAccountVerified(ownerProfile, { provider: getBankResolverProviderId() })) {
     return NextResponse.json(
-      { error: "Add your payout bank account first." },
+      { error: "Verify and confirm your payout bank account first." },
       { status: 400 }
     );
   }

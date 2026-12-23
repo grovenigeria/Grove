@@ -5,6 +5,14 @@ import { useRouter } from "next/navigation";
 import { toPng } from "html-to-image";
 import type { OwnerTreePayload } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
+import {
+  canSaveVerifiedBank,
+  isSavedAccountVerified,
+  updateBankField,
+  type BankVerificationState,
+} from "@/lib/bank-resolver";
+import { findNigerianBank } from "@/lib/nigerian-banks";
+import { BankSelect } from "./ui/bank-select";
 import { useToast } from "./ToastProvider";
 import { LoadErrorCard, OwnerPanelSkeleton } from "./ui/skeletons";
 
@@ -23,17 +31,6 @@ interface ExtendedOwnerPayload extends OwnerTreePayload {
     giftCount: number;
   };
 }
-
-const NIGERIAN_BANKS = [
-  { code: "058", name: "GTBank" },
-  { code: "044", name: "Access Bank" },
-  { code: "057", name: "Zenith Bank" },
-  { code: "011", name: "First Bank" },
-  { code: "033", name: "UBA" },
-  { code: "50211", name: "Kuda Bank" },
-  { code: "999992", name: "OPay" },
-  { code: "999991", name: "PalmPay" },
-];
 
 export function OwnerPanel({
   slug,
@@ -55,10 +52,15 @@ export function OwnerPanel({
   const [editTitle, setEditTitle] = useState("");
 
   // Bank settings state
-  const [bankCode, setBankCode] = useState("058");
-  const [bankName, setBankName] = useState("GTBank");
-  const [accountNumber, setAccountNumber] = useState("");
-  const [accountName, setAccountName] = useState("");
+  const [bankState, setBankState] = useState<BankVerificationState>({
+    bankCode: "",
+    accountNumber: "",
+    verifiedName: null,
+    confirmed: false,
+  });
+  const [savedBankVerified, setSavedBankVerified] = useState(false);
+  const [savingBank, setSavingBank] = useState(false);
+  const [bankError, setBankError] = useState<string | null>(null);
   const [resolvingBank, setResolvingBank] = useState(false);
 
   const fetchOwnerData = useCallback(async () => {
@@ -78,10 +80,20 @@ export function OwnerPanel({
       setEditTitle(json.tree.title);
       if (bankRes.ok) {
         const b = await bankRes.json();
-        if (b.bank?.bank_code) setBankCode(b.bank.bank_code);
-        if (b.bank?.bank_name) setBankName(b.bank.bank_name);
-        if (b.bank?.account_number) setAccountNumber(b.bank.account_number);
-        if (b.bank?.account_name) setAccountName(b.bank.account_name);
+        const s = b.settings ?? b.bank ?? null;
+        if (s) {
+          const verified =
+            typeof b.bankVerified === "boolean"
+              ? b.bankVerified
+              : isSavedAccountVerified(s);
+          setSavedBankVerified(verified);
+          setBankState({
+            bankCode: s.bank_code || "",
+            accountNumber: s.account_number || "",
+            verifiedName: verified ? s.account_name : null,
+            confirmed: verified,
+          });
+        }
       }
     } catch {
       setLoadError(true);
@@ -198,8 +210,11 @@ export function OwnerPanel({
   }
 
   async function handleResolveAccount() {
-    if (!/^\d{10}$/.test(accountNumber)) {
-      showToast("Enter a 10-digit account number first.", "error");
+    setBankError(null);
+    if (!/^\d{10}$/.test(bankState.accountNumber)) {
+      const msg = "Enter a 10-digit numeric account number first.";
+      setBankError(msg);
+      showToast(msg, "error");
       return;
     }
     setResolvingBank(true);
@@ -207,15 +222,31 @@ export function OwnerPanel({
       const res = await fetch("/api/payouts/resolve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bank_code: bankCode, account_number: accountNumber }),
+        body: JSON.stringify({
+          bank_code: bankState.bankCode,
+          account_number: bankState.accountNumber,
+        }),
       });
       const json = await res.json();
       if (res.ok && json.account_name) {
-        setAccountName(json.account_name);
-        showToast(`Verified: ${json.account_name}`, "success");
+        setBankState((prev) => ({
+          ...prev,
+          verifiedName: String(json.account_name),
+          confirmed: false,
+        }));
+        showToast(`Resolved: ${json.account_name}`, "success");
       } else {
-        showToast(json.error || "Could not verify account.", "error");
+        const msg =
+          json.error ||
+          "We couldn't verify this account. Check the details and try again.";
+        setBankError(msg);
+        setBankState((prev) => ({ ...prev, verifiedName: null, confirmed: false }));
+        showToast(msg, "error");
       }
+    } catch {
+      const msg = "We couldn't verify this account. Check the details and try again.";
+      setBankError(msg);
+      showToast(msg, "error");
     } finally {
       setResolvingBank(false);
     }
@@ -223,31 +254,59 @@ export function OwnerPanel({
 
   async function handleSaveBank(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/payouts/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        bank_code: bankCode,
-        bank_name: bankName,
-        account_number: accountNumber,
-        account_name: accountName,
-      }),
-    });
-    const json = await res.json();
-    if (res.ok) {
-      showToast("Payout bank details saved.", "success");
-    } else {
-      showToast(json.error || "Could not save bank details.", "error");
+    setBankError(null);
+    if (!canSaveVerifiedBank(bankState)) {
+      const msg = "Verify your account and confirm \"This is my account\" before saving.";
+      setBankError(msg);
+      showToast(msg, "error");
+      return;
+    }
+    const bank = findNigerianBank(bankState.bankCode);
+    setSavingBank(true);
+    try {
+      const res = await fetch("/api/payouts/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bankCode: bankState.bankCode,
+          bankName: bank?.name ?? bankState.bankCode,
+          accountNumber: bankState.accountNumber,
+          confirmed: true,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setSavedBankVerified(true);
+        if (json.accountName) {
+          setBankState((prev) => ({
+            ...prev,
+            verifiedName: String(json.accountName),
+            confirmed: true,
+          }));
+        }
+        showToast("Verified payout bank details saved.", "success");
+      } else {
+        const msg = json.error || "Could not save bank details.";
+        setBankError(msg);
+        showToast(msg, "error");
+      }
+    } finally {
+      setSavingBank(false);
     }
   }
 
   async function handleRequestPayout() {
+    if (!data?.tree.id) return;
+    if (!savedBankVerified) {
+      showToast("Verify and save your payout bank account first.", "error");
+      return;
+    }
     setPayoutLoading(true);
     try {
       const res = await fetch("/api/payouts/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tree_slug: slug }),
+        body: JSON.stringify({ treeId: data.tree.id }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -400,72 +459,112 @@ export function OwnerPanel({
 
       {/* Bank / Payout Settings + Request Payout */}
       <div className="space-y-4 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4">
-        <h3 className="font-display text-xl">Payout Bank Details</h3>
-        <form onSubmit={handleSaveBank} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <select
-            value={bankCode}
-            onChange={(e) => {
-              const code = e.target.value;
-              setBankCode(code);
-              const found = NIGERIAN_BANKS.find((b) => b.code === code);
-              if (found) setBankName(found.name);
-            }}
-            className="nb-input px-3 py-2.5 text-sm font-bold"
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-display text-xl">Payout Bank Details</h3>
+          <span
+            className={`rounded-full border-[1.5px] border-[#111] px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+              savedBankVerified ? "bg-[#7BD389]" : "bg-[#FFE27A]"
+            }`}
           >
-            {NIGERIAN_BANKS.map((b) => (
-              <option key={b.code} value={b.code}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+            {savedBankVerified ? "Verified" : "Unverified"}
+          </span>
+        </div>
+
+        <form onSubmit={handleSaveBank} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <BankSelect
+            value={bankState.bankCode}
+            onChange={(code) => {
+              setBankError(null);
+              setSavedBankVerified(false);
+              setBankState((prev) => updateBankField(prev, { bankCode: code }));
+            }}
+          />
 
           <div className="flex gap-2">
             <input
               type="text"
+              inputMode="numeric"
+              pattern="\d{10}"
               maxLength={10}
-              value={accountNumber}
-              onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ""))}
+              value={bankState.accountNumber}
+              onChange={(e) => {
+                setBankError(null);
+                setSavedBankVerified(false);
+                setBankState((prev) =>
+                  updateBankField(prev, { accountNumber: e.target.value })
+                );
+              }}
               placeholder="10-digit account number"
+              aria-label="10-digit account number"
               className="nb-input min-w-0 flex-1 px-3 py-2.5 font-body tabular-nums text-sm font-bold"
             />
             <button
               type="button"
               onClick={handleResolveAccount}
-              disabled={resolvingBank}
-              className="rounded-[14px] border-[2px] border-[#111] bg-white px-3 text-xs font-bold"
+              disabled={resolvingBank || !/^\d{10}$/.test(bankState.accountNumber)}
+              className="shrink-0 rounded-[14px] border-[2px] border-[#111] bg-white px-3.5 text-xs font-bold disabled:opacity-50"
             >
-              {resolvingBank ? "..." : "Verify"}
+              {resolvingBank ? "Checking..." : "Verify"}
             </button>
           </div>
 
-          <input
-            type="text"
-            required
-            value={accountName}
-            onChange={(e) => setAccountName(e.target.value)}
-            placeholder="Account holder name"
-            className="nb-input px-3 py-2.5 text-sm font-bold sm:col-span-2"
-          />
+          {bankError && (
+            <div className="rounded-[12px] border-[2px] border-[#111] bg-[#FF6B35]/20 px-3 py-2 text-xs font-bold sm:col-span-2">
+              {bankError}
+            </div>
+          )}
+
+          {bankState.verifiedName && (
+            <div className="space-y-2 rounded-[14px] border-[2px] border-[#111] bg-white p-3 sm:col-span-2">
+              <div className="text-xs font-bold uppercase text-[#111]/60">
+                Resolved Account Name
+              </div>
+              <div className="font-body text-base font-extrabold text-[#12372A]">
+                {bankState.verifiedName}
+              </div>
+              <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-xs font-bold">
+                <input
+                  type="checkbox"
+                  checked={bankState.confirmed}
+                  onChange={(e) =>
+                    setBankState((prev) => ({ ...prev, confirmed: e.target.checked }))
+                  }
+                  className="h-4 w-4 accent-[#12372A]"
+                />
+                <span>This is my account</span>
+              </label>
+            </div>
+          )}
 
           <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:flex-wrap">
             <button
               type="submit"
-              className="nb-btn min-h-[44px] w-full bg-white px-5 text-xs font-bold sm:w-auto"
+              disabled={savingBank || !canSaveVerifiedBank(bankState)}
+              className="nb-btn min-h-[44px] w-full bg-white px-5 text-xs font-bold disabled:opacity-50 sm:w-auto"
             >
-              Save Bank Details
+              {savingBank ? "Saving..." : "Save Bank Details"}
             </button>
 
             <button
               type="button"
               onClick={handleRequestPayout}
-              disabled={payoutLoading || stats.available_balance_kobo < 100000}
-              className="nb-btn min-h-[44px] w-full bg-[#FF6B35] px-5 text-xs font-bold text-[#111] sm:w-auto"
+              disabled={
+                payoutLoading ||
+                !savedBankVerified ||
+                stats.available_balance_kobo < 100000
+              }
+              className="nb-btn min-h-[44px] w-full bg-[#FF6B35] px-5 text-xs font-bold text-[#111] disabled:opacity-50 sm:w-auto"
             >
               {payoutLoading
                 ? "Requesting..."
                 : `Request Payout (${formatNaira(stats.available_balance_kobo)})`}
             </button>
           </div>
+          {!savedBankVerified && (
+            <p className="text-xs font-medium text-[#111]/65 sm:col-span-2">
+              Verify and save your bank account before requesting a payout.
+            </p>
+          )}
         </form>
       </div>
 

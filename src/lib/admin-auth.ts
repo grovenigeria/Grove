@@ -1,6 +1,7 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isSecuritySoftMode } from "@/lib/env";
+import { getRecentAuthMaxAgeMs, isSecuritySoftMode } from "@/lib/env";
+import { checkRecentAuth } from "@/lib/recent-auth";
 
 export interface VerifiedAdminContext {
   userId: string;
@@ -8,8 +9,6 @@ export interface VerifiedAdminContext {
   role: "admin";
   hasRecentReauth: boolean;
 }
-
-const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
 
 /**
  * Verifies the current session on the server using Supabase Auth (getUser)
@@ -75,11 +74,16 @@ export async function getVerifiedAdmin(): Promise<VerifiedAdminContext | null> {
     return null;
   }
 
-  const lastSignInMs = user.last_sign_in_at
-    ? new Date(user.last_sign_in_at).getTime()
-    : 0;
-  const hasRecentReauth =
-    Boolean(lastSignInMs) && Date.now() - lastSignInMs <= FIFTEEN_MINUTES_MS;
+  const sessionRes =
+    typeof supabase.auth.getSession === "function"
+      ? await supabase.auth.getSession()
+      : null;
+  const authCheck = checkRecentAuth({
+    user,
+    accessToken: sessionRes?.data?.session?.access_token,
+    maxAgeMs: getRecentAuthMaxAgeMs(),
+  });
+  const hasRecentReauth = authCheck.ok;
 
   return {
     userId: user.id,

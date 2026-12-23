@@ -1,6 +1,7 @@
 import { createCipheriv, createHash, randomBytes } from "crypto";
 import { getVelvPayConfig } from "@/lib/env";
 import { logStructured } from "@/lib/logger";
+import { NIGERIAN_BANKS } from "@/lib/nigerian-banks";
 import type {
   InitializeCheckoutInput,
   InitializeCheckoutResult,
@@ -9,6 +10,112 @@ import type {
   ResolveBankAccountResult,
   VerifyTransactionResult,
 } from "./types";
+
+export interface SlimBankItem {
+  code: string;
+  name: string;
+}
+
+const BANK_LIST_TTL_MS = 24 * 60 * 60 * 1000;
+let bankListCache: { items: SlimBankItem[]; expiresAt: number } | null = null;
+
+export function clearVelvPayBankListCacheForTests() {
+  bankListCache = null;
+}
+
+export function normalizeVelvPayBankList(raw: unknown): SlimBankItem[] {
+  const arr = Array.isArray((raw as { data?: unknown })?.data)
+    ? ((raw as { data: unknown[] }).data)
+    : Array.isArray(raw)
+      ? (raw as unknown[])
+      : [];
+
+  const byCode = new Map<string, SlimBankItem>();
+  for (const entry of arr) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    const code = typeof item.code === "string" ? item.code.trim() : "";
+    const name = typeof item.name === "string" ? item.name.trim() : "";
+    if (!code || !name || byCode.has(code)) continue;
+    byCode.set(code, { code, name });
+  }
+
+  return Array.from(byCode.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function getFallbackBankList(): SlimBankItem[] {
+  const byCode = new Map<string, SlimBankItem>();
+  for (const b of NIGERIAN_BANKS) {
+    if (!byCode.has(b.code)) {
+      byCode.set(b.code, { code: b.code, name: b.name });
+    }
+  }
+  return Array.from(byCode.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function fetchVelvPayBankList(): Promise<{
+  banks: SlimBankItem[];
+  source: "velvpay" | "fallback";
+}> {
+  if (bankListCache && bankListCache.expiresAt > Date.now()) {
+    return { banks: bankListCache.items, source: "velvpay" };
+  }
+
+  try {
+    const requestRef = `bnkl_${Date.now()}_${randomBytes(4).toString("hex")}`;
+    const { headers, baseUrl } = buildVelvPayHeaders(requestRef, false);
+    const res = await fetch(`${baseUrl}/general/bank-list`, {
+      method: "GET",
+      headers,
+      next: { revalidate: 86400 },
+    });
+
+    const json = await res.json().catch(() => null);
+    const normalized = normalizeVelvPayBankList(json);
+    if (!res.ok || normalized.length === 0) {
+      logStructured("warn", "velvpay.bank_list_fallback", {
+        httpStatus: res.status,
+        count: normalized.length,
+      });
+      return { banks: getFallbackBankList(), source: "fallback" };
+    }
+
+    bankListCache = {
+      items: normalized,
+      expiresAt: Date.now() + BANK_LIST_TTL_MS,
+    };
+    return { banks: normalized, source: "velvpay" };
+  } catch (err) {
+    logStructured("warn", "velvpay.bank_list_error", {
+      reason: err instanceof Error ? err.message : "unknown",
+    });
+    return { banks: getFallbackBankList(), source: "fallback" };
+  }
+}
+
+export function extractVelvPayAccountName(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const root = payload as Record<string, unknown>;
+  const data =
+    root.data && typeof root.data === "object"
+      ? (root.data as Record<string, unknown>)
+      : null;
+
+  const candidates = [
+    data?.account_name,
+    data?.accountName,
+    data?.name,
+    root.account_name,
+    root.accountName,
+  ];
+
+  for (const val of candidates) {
+    if (typeof val === "string" && val.trim().length > 0) {
+      return val.trim();
+    }
+  }
+  return null;
+}
 
 /**
  * OpenSSL EVP_BytesToKey (MD5) key/IV derivation matching CryptoJS.AES.encrypt(plaintext, passphrase).
@@ -203,18 +310,24 @@ export const velvpayProvider: PaymentProvider = {
     });
 
     const json = await res.json().catch(() => ({}));
-    const accountName =
-      json?.data?.account_name ||
-      json?.data?.accountName ||
-      json?.account_name ||
-      json?.accountName;
+    const accountName = extractVelvPayAccountName(json);
 
     if (!res.ok || json?.status === "error" || !accountName) {
-      throw new Error(
-        json?.reason || json?.msg || json?.message || "Could not verify bank account."
-      );
+      const rootKeys =
+        json && typeof json === "object" ? Object.keys(json as Record<string, unknown>) : [];
+      const dataObj = (json as { data?: unknown })?.data;
+      const dataKeys =
+        dataObj && typeof dataObj === "object"
+          ? Object.keys(dataObj as Record<string, unknown>)
+          : [];
+      logStructured("warn", "velvpay.resolve_bank_failed", {
+        httpStatus: res.status,
+        rootKeys,
+        dataKeys,
+      });
+      throw new Error("We couldn't verify this account. Check the details and try again.");
     }
 
-    return { accountName: String(accountName) };
+    return { accountName };
   },
 };

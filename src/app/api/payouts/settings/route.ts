@@ -2,18 +2,30 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isMockPaymentsEnabled, getPayoutHoldHours } from "@/lib/env";
-import { getPaymentClient } from "@/lib/payments";
+import { getPayoutHoldHours, getRecentAuthMaxAgeMs } from "@/lib/env";
+import {
+  ACCOUNT_VERIFY_ERROR,
+  getBankResolver,
+  getBankResolverProviderId,
+  isSavedAccountVerified,
+  validateBankAccountWithActiveList,
+} from "@/lib/bank-resolver";
 import { verifySameOrigin } from "@/lib/csrf";
 import { rateLimitSliding } from "@/lib/rate-limit";
-import { logAuditEvent } from "@/lib/logger";
+import { logAuditEvent, logStructured } from "@/lib/logger";
+import { checkRecentAuth } from "@/lib/recent-auth";
 import { sendBankChangeNoticeEmail } from "@/lib/email";
 
 const bankSettingsSchema = z
   .object({
     bankCode: z.string().min(2).max(16),
-    bankName: z.string().min(2).max(80),
-    accountNumber: z.string().regex(/^\d{10}$/, "Account number must be 10 digits."),
+    bankName: z.string().min(2).max(80).optional(),
+    accountNumber: z
+      .string()
+      .regex(/^\d{10}$/, "Account number must be exactly 10 digits."),
+    confirmed: z.literal(true, {
+      error: "Please confirm that this is your bank account.",
+    }),
   })
   .strict();
 
@@ -42,7 +54,10 @@ export async function GET() {
     .eq("id", user.id)
     .maybeSingle();
 
-  return NextResponse.json({ settings: data ?? null });
+  const provider = getBankResolverProviderId();
+  const bankVerified = isSavedAccountVerified(data, { provider });
+
+  return NextResponse.json({ settings: data ?? null, bankVerified });
 }
 
 export async function POST(req: NextRequest) {
@@ -62,9 +77,24 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Require recent sign-in within 10 minutes to change payout bank details
-  const lastSignInMs = user.last_sign_in_at ? new Date(user.last_sign_in_at).getTime() : 0;
-  if (!lastSignInMs || Date.now() - lastSignInMs > 10 * 60 * 1000) {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  const authCheck = checkRecentAuth({
+    user,
+    accessToken: session?.access_token,
+    maxAgeMs: getRecentAuthMaxAgeMs(),
+  });
+
+  logStructured(authCheck.ok ? "info" : "warn", "payout.settings.recent_auth_check", {
+    ok: authCheck.ok,
+    ageSec: authCheck.ageSec,
+    limitSec: authCheck.limitSec,
+    source: authCheck.source,
+  });
+
+  if (!authCheck.ok) {
     return NextResponse.json(
       {
         error: "Please sign in again before changing your payout bank account.",
@@ -97,22 +127,20 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { bankCode, bankName, accountNumber } = parsed.data;
-  let resolvedAccountName = "Verified Account Holder";
+  const { bankCode, accountNumber } = parsed.data;
+  const bankCheck = await validateBankAccountWithActiveList(bankCode, accountNumber);
+  if (!bankCheck.ok) {
+    return NextResponse.json({ error: bankCheck.error }, { status: 400 });
+  }
+  const bankName = bankCheck.bankName;
 
-  if (!isMockPaymentsEnabled()) {
-    try {
-      const paymentClient = getPaymentClient();
-      const resolved = await paymentClient.resolveBankAccount({
-        bankCode,
-        accountNumber,
-      });
-      resolvedAccountName = resolved.accountName;
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Could not verify that bank account.";
-      return NextResponse.json({ error: message }, { status: 400 });
-    }
+  let resolvedAccountName: string;
+  try {
+    const resolver = getBankResolver();
+    const resolved = await resolver.resolveAccount(bankCode, accountNumber);
+    resolvedAccountName = resolved.accountName;
+  } catch {
+    return NextResponse.json({ error: ACCOUNT_VERIFY_ERROR }, { status: 400 });
   }
 
   const admin = createAdminClient();

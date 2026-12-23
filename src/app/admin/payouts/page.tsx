@@ -22,6 +22,7 @@ export default function AdminPayoutsPage() {
   const { data, runAction } = useAdminData();
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "paid" | "rejected">("all");
   const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [actionModal, setActionModal] = useState<
     | { mode: "pay"; payout: PayoutRow }
     | { mode: "reject"; payout: PayoutRow }
@@ -42,6 +43,12 @@ export default function AdminPayoutsPage() {
     if (p?.account_number) {
       setRevealed((prev) => ({ ...prev, [payoutId]: p.account_number! }));
     }
+  }
+
+  async function copyAccountNumber(payoutId: string, accountNumber: string) {
+    await navigator.clipboard.writeText(accountNumber);
+    setCopiedId(payoutId);
+    setTimeout(() => setCopiedId((curr) => (curr === payoutId ? null : curr)), 2000);
   }
 
   async function handleConfirmModal() {
@@ -122,12 +129,29 @@ export default function AdminPayoutsPage() {
                       {p.status}
                     </Badge>
                   </div>
-                  <div className="text-xs font-bold text-[#111]/80">
-                    {p.bank_name} ·{" "}
-                    <span className="tabular-nums">
-                      {revealed[p.id] ?? p.account_number_masked}
-                    </span>{" "}
-                    · {p.account_name}
+                  <div className="space-y-0.5 text-xs font-bold text-[#111]/85">
+                    <div>
+                      <span className="text-[#111]/60">Account name:</span> {p.account_name}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>
+                        <span className="text-[#111]/60">Bank:</span> {p.bank_name}
+                      </span>
+                      <span>·</span>
+                      <span className="tabular-nums">
+                        <span className="text-[#111]/60">Account:</span>{" "}
+                        {revealed[p.id] ?? p.account_number_masked}
+                      </span>
+                      {revealed[p.id] && (
+                        <button
+                          type="button"
+                          onClick={() => void copyAccountNumber(p.id, revealed[p.id])}
+                          className="rounded-md border border-[#111] bg-[#FFF6E5] px-2 py-0.5 text-[11px] font-bold hover:bg-[#FFE27A] cursor-pointer"
+                        >
+                          {copiedId === p.id ? "Copied!" : "Copy"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="text-xs text-[#111]/60">
                     Requested {new Date(p.created_at).toLocaleString()}
