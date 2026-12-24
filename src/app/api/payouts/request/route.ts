@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { verifySameOrigin } from "@/lib/csrf";
 import { rateLimitSliding } from "@/lib/rate-limit";
 import { logAuditEvent } from "@/lib/logger";
-import { getDailyPayoutCapKobo, getMinPayoutKobo } from "@/lib/env";
+import { getDailyPayoutCapKobo, getMinPayoutKobo, getPayoutHoldHours } from "@/lib/env";
 import {
   getBankResolverProviderId,
   isSavedAccountVerified,
@@ -94,6 +94,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (
+    getPayoutHoldHours() > 0 &&
     ownerProfile.payout_cooldown_until &&
     new Date(ownerProfile.payout_cooldown_until).getTime() > Date.now()
   ) {

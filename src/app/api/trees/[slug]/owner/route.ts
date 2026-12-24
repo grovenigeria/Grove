@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sanitizeUserText } from "@/lib/security";
 import { getMaxBoxesPerGift, getMinPayoutKobo } from "@/lib/env";
+import { computeOwnerAvailableBalanceKobo, getGiftOwnerReceivesKobo } from "@/lib/owner-balance";
 import { isBlockedSlugOrTitle } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
 import { logAuditEvent } from "@/lib/logger";
@@ -86,29 +87,28 @@ export async function GET(
   ]);
 
   const gifts = giftsRes.data ?? [];
-  const totalRaisedKobo = gifts.reduce((acc, g) => acc + Number(g.amount_kobo || 0), 0);
+  const totalRaisedKobo = gifts.reduce(
+    (acc, g) => acc + getGiftOwnerReceivesKobo(g),
+    0
+  );
   const totalFeesKobo = gifts.reduce((acc, g) => acc + Number(g.fee_kobo || 0), 0);
   const totalBoxes = gifts.reduce((acc, g) => acc + Number(g.quantity || 1), 0);
 
-  // Compute available balance from immutable ledger entries (fallback if no ledger rows)
-  const ledgerRows = ledgerRes.data ?? [];
-  const hasLedger = ledgerRows.length > 0;
-  const ledgerBalanceKobo = ledgerRows.reduce((sum, row) => {
-    if (row.entry_type === "owner_balance_credit") return sum + Number(row.amount_kobo);
-    if (row.entry_type === "payout_debit" || row.entry_type === "refund") {
-      return sum - Number(row.amount_kobo);
-    }
-    return sum;
-  }, 0);
-
   const payouts = payoutsRes.data ?? [];
-  const paidOrPendingKobo = payouts
-    .filter((p) => p.status === "pending" || p.status === "paid")
-    .reduce((acc, p) => acc + Number(p.amount_kobo || 0), 0);
-
-  const availableBalanceKobo = hasLedger
-    ? Math.max(0, ledgerBalanceKobo)
-    : Math.max(0, totalRaisedKobo - paidOrPendingKobo);
+  const ledgerRows = ledgerRes.data ?? [];
+  const availableBalanceKobo =
+    ledgerRows.length > 0
+      ? Math.max(
+          0,
+          ledgerRows.reduce((sum, row) => {
+            if (row.entry_type === "owner_balance_credit") return sum + Number(row.amount_kobo);
+            if (row.entry_type === "payout_debit" || row.entry_type === "refund") {
+              return sum - Number(row.amount_kobo);
+            }
+            return sum;
+          }, 0)
+        )
+      : computeOwnerAvailableBalanceKobo(gifts, payouts);
 
   return NextResponse.json({
     tree,

@@ -342,21 +342,27 @@ export async function PATCH(req: NextRequest) {
         rejection_reason: body.reason.trim(),
       })
       .eq("id", body.payoutId)
+      .eq("status", "pending")
       .select("id, tree_id, owner_id, amount_kobo, trees(title), users(email)")
       .maybeSingle();
 
-    if (payout) {
-      // Credit back to ledger so owner balance is restored
-      await admin.from("ledger_entries").insert({
-        tree_id: payout.tree_id,
-        owner_id: payout.owner_id,
-        payout_id: payout.id,
-        entry_type: "refund",
-        amount_kobo: -Number(payout.amount_kobo),
-        currency: "NGN",
-        note: `Payout rejected: ${body.reason.trim()}`,
-      });
+    if (!payout) {
+      return NextResponse.json(
+        { error: "Payout is not pending or was already processed." },
+        { status: 409 }
+      );
     }
+
+    // Credit back to ledger so owner balance is restored
+    await admin.from("ledger_entries").insert({
+      tree_id: payout.tree_id,
+      owner_id: payout.owner_id,
+      payout_id: payout.id,
+      entry_type: "owner_balance_credit",
+      amount_kobo: Number(payout.amount_kobo),
+      currency: "NGN",
+      note: `Payout rejected: ${body.reason.trim()}`,
+    });
 
     await logAuditEvent({
       actorId: ctx.userId,

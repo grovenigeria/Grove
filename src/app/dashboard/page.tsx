@@ -8,6 +8,7 @@ import { DashboardSkeletonBody } from "@/components/ui/skeletons";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getVerifiedAdmin } from "@/lib/admin-auth";
+import { computeOwnerAvailableBalanceKobo, getGiftOwnerReceivesKobo } from "@/lib/owner-balance";
 
 async function DashboardContent() {
   await connection();
@@ -75,7 +76,7 @@ async function DashboardContent() {
     admin
       .from("gifts")
       .select(
-        "id, giver_name, is_anonymous, quantity, amount_kobo, fee_kobo, cover_fee, message, created_at"
+        "id, giver_name, is_anonymous, quantity, amount_kobo, charge_kobo, fee_kobo, cover_fee, message, created_at"
       )
       .eq("tree_id", activeTree.id)
       .eq("status", "confirmed")
@@ -92,7 +93,7 @@ async function DashboardContent() {
 
   const gifts = giftsRes.data ?? [];
   const totalBoxes = gifts.reduce((sum, g) => sum + Number(g.quantity || 1), 0);
-  const totalRaisedKobo = gifts.reduce((sum, g) => sum + Number(g.amount_kobo || 0), 0);
+  const totalRaisedKobo = gifts.reduce((sum, g) => sum + getGiftOwnerReceivesKobo(g), 0);
 
   const ledgerRows = ledgerRes.data ?? [];
   const availableBalanceKobo =
@@ -107,13 +108,7 @@ async function DashboardContent() {
             return sum;
           }, 0)
         )
-      : Math.max(
-          0,
-          totalRaisedKobo -
-            (payoutsRes.data ?? [])
-              .filter((p) => p.status === "pending" || p.status === "paid")
-              .reduce((sum, p) => sum + Number(p.amount_kobo || 0), 0)
-        );
+      : computeOwnerAvailableBalanceKobo(gifts, payoutsRes.data ?? []);
 
   return (
     <AppShell

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toPng } from "html-to-image";
 import type { OwnerTreePayload } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
+import { getGiftOwnerReceivesKobo, getGiftPaidKobo } from "@/lib/owner-balance";
 import {
   canSaveVerifiedBank,
   isSavedAccountVerified,
@@ -448,7 +449,7 @@ export function OwnerPanel({
               How is this calculated?
             </summary>
             <p className="mt-1 leading-snug">
-              Full box value of confirmed gifts minus any pending or paid payouts. The platform fee is paid by the giver at checkout.
+              Sum of what you receive per confirmed gift (amount paid minus platform fee) minus any pending or paid payouts.
             </p>
           </details>
         </div>
@@ -651,8 +652,8 @@ export function OwnerPanel({
             {gifts.map((g) => {
               const boxValue = Number(g.amount_kobo || 0);
               const fee = Number(g.fee_kobo || 0);
-              const paid = Number(g.charge_kobo || boxValue + fee);
-              const youReceive = boxValue;
+              const paid = getGiftPaidKobo(g);
+              const youReceive = getGiftOwnerReceivesKobo(g);
               return (
                 <div
                   key={g.id}

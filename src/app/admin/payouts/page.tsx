@@ -14,12 +14,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useToast } from "@/components/ToastProvider";
 import { formatNaira } from "@/lib/security";
 
 type PayoutRow = AdminDataset["payouts"][number];
 
 export default function AdminPayoutsPage() {
   const { data, runAction } = useAdminData();
+  const { showToast } = useToast();
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "paid" | "rejected">("all");
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -54,22 +56,45 @@ export default function AdminPayoutsPage() {
   async function handleConfirmModal() {
     if (!actionModal || inputVal.trim().length < 3) return;
     setBusy(true);
-    if (actionModal.mode === "pay") {
-      await runAction({
-        action: "mark_payout_paid",
-        payoutId: actionModal.payout.id,
-        transferRef: inputVal.trim(),
-      });
-    } else {
-      await runAction({
-        action: "mark_payout_rejected",
-        payoutId: actionModal.payout.id,
-        reason: inputVal.trim(),
-      });
+    try {
+      const payload =
+        actionModal.mode === "pay"
+          ? {
+              action: "mark_payout_paid",
+              payoutId: actionModal.payout.id,
+              transferRef: inputVal.trim(),
+            }
+          : {
+              action: "mark_payout_rejected",
+              payoutId: actionModal.payout.id,
+              reason: inputVal.trim(),
+            };
+      const res = (await runAction(payload)) as {
+        ok?: boolean;
+        error?: string;
+        requiresReauth?: boolean;
+      } | null;
+
+      if (res && res.ok !== false && !res.error) {
+        showToast(
+          actionModal.mode === "pay"
+            ? "Payout marked as paid."
+            : "Payout rejected and balance restored.",
+          "success"
+        );
+        setActionModal(null);
+        setInputVal("");
+      } else {
+        showToast(
+          res?.requiresReauth
+            ? "Please sign in again to continue."
+            : res?.error || "Could not update payout.",
+          "error"
+        );
+      }
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
-    setActionModal(null);
-    setInputVal("");
   }
 
   if (!data) return null;
