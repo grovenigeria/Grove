@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/Navbar";
@@ -9,6 +9,7 @@ import { Logo } from "@/components/Logo";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { PasswordInput } from "@/components/ui/password-input";
 import { createClient } from "@/lib/supabase/client";
+import { mapOtpError, sanitizeOtpCode } from "@/lib/auth-otp";
 
 const STORAGE_KEY = "grove_reset_flow_v1";
 const IS_DEV = process.env.NODE_ENV !== "production";
@@ -44,6 +45,7 @@ function ResetPasswordForm() {
     legacyCode || callbackErr ? "This link has expired, request a new code." : null
   );
   const [error, setError] = useState<string | null>(null);
+  const verifyingRef = useRef(false);
 
   // Restore step/email on reload so reload mid-flow never blanks out
   useEffect(() => {
@@ -118,10 +120,9 @@ function ResetPasswordForm() {
   }
 
   const verifyRecoveryCode = useCallback(
-    async (tokenValue: string) => {
-      if (tokenValue.length !== 6 || loading) return;
-      setError(null);
-      setMessage(null);
+    async (rawTokenValue: string) => {
+      const tokenValue = sanitizeOtpCode(rawTokenValue);
+      if (tokenValue.length !== 6 || verifyingRef.current) return;
 
       const supabase = createClient();
       if (!supabase) {
@@ -129,6 +130,9 @@ function ResetPasswordForm() {
         return;
       }
 
+      verifyingRef.current = true;
+      setError(null);
+      setMessage(null);
       setLoading(true);
       try {
         const guardRes = await fetch("/api/auth/guard", {
@@ -150,26 +154,18 @@ function ResetPasswordForm() {
 
         if (verifyErr) {
           setFailureCount((c) => c + 1);
-          const lower = verifyErr.message.toLowerCase();
-          if (lower.includes("expired")) {
-            setError("That code has expired (codes last 10 minutes). Tap Resend code.");
-          } else if (lower.includes("rate") || lower.includes("too many")) {
-            setError("Too many attempts. Please wait a few minutes and try again.");
-          } else if (IS_DEV) {
-            setError(`[recovery:verify] ${verifyErr.message}`);
-          } else {
-            setError("Incorrect 6-digit code. Please check and try again.");
-          }
+          setError(mapOtpError(verifyErr, IS_DEV));
           return;
         }
 
         setStep("password");
         setMessage("Code verified. Choose a new password below.");
       } finally {
+        verifyingRef.current = false;
         setLoading(false);
       }
     },
-    [email, failureCount, loading]
+    [email, failureCount]
   );
 
   async function handleUpdatePassword(e: React.FormEvent) {
@@ -302,22 +298,20 @@ function ResetPasswordForm() {
                 id="recovery-code"
                 type="text"
                 autoFocus
+                disabled={loading}
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
                 value={otpCode}
                 onChange={(e) => {
-                  const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
+                  const digits = sanitizeOtpCode(e.target.value);
                   setOtpCode(digits);
                   if (digits.length === 6) {
                     void verifyRecoveryCode(digits);
                   }
                 }}
                 onPaste={(e) => {
-                  const pasted = e.clipboardData
-                    .getData("text")
-                    .replace(/\D/g, "")
-                    .slice(0, 6);
+                  const pasted = sanitizeOtpCode(e.clipboardData.getData("text"));
                   if (pasted) {
                     e.preventDefault();
                     setOtpCode(pasted);
@@ -327,7 +321,7 @@ function ResetPasswordForm() {
                   }
                 }}
                 placeholder="000000"
-                className="nb-input w-full px-4 py-3 text-center font-body text-2xl font-bold tracking-[0.4em] tabular-nums"
+                className="nb-input w-full px-4 py-3 text-center font-body text-2xl font-bold tracking-[0.4em] tabular-nums disabled:opacity-60"
               />
             </div>
 

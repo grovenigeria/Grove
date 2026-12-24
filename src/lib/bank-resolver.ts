@@ -10,6 +10,8 @@ import {
 
 export const ACCOUNT_VERIFY_ERROR =
   "We couldn't verify this account. Check the details and try again.";
+export const ACCOUNT_NOT_FOUND_ERROR =
+  "We couldn't find that account at this bank. Check the bank and account number.";
 
 export type BankResolverProviderId = "velvpay" | "paystack" | "mock";
 
@@ -123,7 +125,10 @@ export function getBankResolver(): BankResolver {
             bankCode: bankCode.trim(),
             accountNumber,
           });
-        } catch {
+        } catch (err) {
+          if (err instanceof Error && err.message === ACCOUNT_NOT_FOUND_ERROR) {
+            throw err;
+          }
           throw new Error(ACCOUNT_VERIFY_ERROR);
         }
       },

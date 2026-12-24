@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getPayoutHoldHours, getRecentAuthMaxAgeMs } from "@/lib/env";
 import {
+  ACCOUNT_NOT_FOUND_ERROR,
   ACCOUNT_VERIFY_ERROR,
   getBankResolver,
   getBankResolverProviderId,
@@ -142,8 +143,12 @@ export async function POST(req: NextRequest) {
     const resolver = getBankResolver();
     const resolved = await resolver.resolveAccount(bankCode, accountNumber);
     resolvedAccountName = resolved.accountName;
-  } catch {
-    return NextResponse.json({ error: ACCOUNT_VERIFY_ERROR }, { status: 400 });
+  } catch (err) {
+    const message =
+      err instanceof Error && err.message === ACCOUNT_NOT_FOUND_ERROR
+        ? ACCOUNT_NOT_FOUND_ERROR
+        : ACCOUNT_VERIFY_ERROR;
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 
   const admin = createAdminClient();

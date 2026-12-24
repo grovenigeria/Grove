@@ -88,9 +88,10 @@ export async function middleware(request: NextRequest) {
     const {
       data: { user },
     } = await supabase.auth.getUser();
+    const confirmedUser = user && user.email_confirmed_at ? user : null;
 
     const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
-    if (isAdminRoute && !user) {
+    if (isAdminRoute && !confirmedUser) {
       const notFoundRes = NextResponse.rewrite(new URL("/_not-found", request.url), {
         status: 404,
       });
@@ -104,7 +105,7 @@ export async function middleware(request: NextRequest) {
       (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
     );
 
-    if (isProtected && !user) {
+    if (isProtected && !confirmedUser) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("redirectTo", `${pathname}${search}`);
       const redirectRes = NextResponse.redirect(loginUrl);

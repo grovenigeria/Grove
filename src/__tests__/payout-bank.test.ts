@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NIGERIAN_BANKS, findNigerianBank } from "@/lib/nigerian-banks";
 import {
+  ACCOUNT_NOT_FOUND_ERROR,
   ACCOUNT_VERIFY_ERROR,
   canSaveVerifiedBank,
   getBankResolver,
@@ -186,6 +187,55 @@ describe("payout bank validation & verification", () => {
 
     const resolver = getBankResolver();
     await expect(resolver.resolveAccount("058", "0123456789")).rejects.toThrow(
+      ACCOUNT_VERIFY_ERROR
+    );
+  });
+
+  it("returns specific not-found message on VelvPay 404 and logs err without account number", async () => {
+    process.env.BANK_RESOLVER_PROVIDER = "velvpay";
+    process.env.VELVPAY_PUBLIC_KEY = "PK_LIVE_1234567890";
+    process.env.VELVPAY_SECRET_KEY = "SK_LIVE_1234567890";
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (String(url).includes("/general/bank-list")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: [{ id: 1, code: "000013", name: "GTBank" }],
+            }),
+          };
+        }
+        return {
+          ok: false,
+          status: 404,
+          json: async () => ({ status: "error", err: "Account number not found at bank" }),
+        };
+      })
+    );
+
+    const resolver = getBankResolver();
+    await expect(resolver.resolveAccount("000013", "0123456789")).rejects.toThrow(
+      ACCOUNT_NOT_FOUND_ERROR
+    );
+
+    const logged = warnSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(logged).toContain("Account number not found at bank");
+    expect(logged).not.toContain("0123456789");
+
+    // Non-404 failure still returns generic message
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        json: async () => ({ status: "error", err: "Internal gateway error" }),
+      })
+    );
+    await expect(resolver.resolveAccount("000013", "0123456789")).rejects.toThrow(
       ACCOUNT_VERIFY_ERROR
     );
   });

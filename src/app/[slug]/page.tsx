@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import type { Metadata } from "next";
 import { Navbar } from "@/components/Navbar";
 import { PublicTreeView } from "@/components/PublicTreeView";
@@ -44,6 +45,7 @@ export async function generateMetadata({ params }: TreePageProps): Promise<Metad
 }
 
 async function TreeContent({ params, searchParams }: TreePageProps) {
+  await connection();
   const { slug } = await params;
   const sp = await searchParams;
   const payload =

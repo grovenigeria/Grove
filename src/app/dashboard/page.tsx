@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { AppShell } from "@/components/AppShell";
 import { DashboardClient } from "@/components/DashboardClient";
 import { DashboardSkeletonBody } from "@/components/ui/skeletons";
@@ -9,6 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getVerifiedAdmin } from "@/lib/admin-auth";
 
 async function DashboardContent() {
+  await connection();
   const supabase = await createServerSupabaseClient();
   const admin = createAdminClient();
 
@@ -33,7 +35,7 @@ async function DashboardContent() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
+  if (!user || !user.email_confirmed_at) {
     redirect("/login");
   }
 

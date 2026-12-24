@@ -400,11 +400,27 @@ export const velvpayProvider: PaymentProvider = {
         dataObj && typeof dataObj === "object"
           ? Object.keys(dataObj as Record<string, unknown>)
           : [];
+      const velvErr =
+        typeof json?.err === "string"
+          ? json.err
+          : typeof json?.message === "string"
+            ? json.message
+            : typeof json?.msg === "string"
+              ? json.msg
+              : typeof json?.reason === "string"
+                ? json.reason
+                : null;
       logStructured("warn", "velvpay.resolve_bank_failed", {
         httpStatus: res.status,
+        velvErr,
         rootKeys,
         dataKeys,
       });
+      if (res.status === 404) {
+        throw new Error(
+          "We couldn't find that account at this bank. Check the bank and account number."
+        );
+      }
       throw new Error("We couldn't verify this account. Check the details and try again.");
     }
 

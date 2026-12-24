@@ -4,6 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { verifySameOrigin } from "@/lib/csrf";
 import { rateLimitSliding } from "@/lib/rate-limit";
 import {
+  ACCOUNT_NOT_FOUND_ERROR,
   ACCOUNT_VERIFY_ERROR,
   getBankResolver,
   validateBankAccountWithActiveList,
@@ -78,12 +79,16 @@ export async function POST(req: NextRequest) {
       mock_mode: resolver.id === "mock",
     });
   } catch (err) {
+    const message =
+      err instanceof Error && err.message === ACCOUNT_NOT_FOUND_ERROR
+        ? ACCOUNT_NOT_FOUND_ERROR
+        : ACCOUNT_VERIFY_ERROR;
     logStructured("warn", "payout.resolve_failed", {
       userId: user.id,
       bankCode: parsed.data.bank_code,
       accountLast4: parsed.data.account_number.slice(-4),
       reason: err instanceof Error ? err.message : "unknown",
     });
-    return NextResponse.json({ error: ACCOUNT_VERIFY_ERROR }, { status: 400 });
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

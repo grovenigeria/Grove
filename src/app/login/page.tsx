@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -9,6 +9,11 @@ import { Logo } from "@/components/Logo";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { PasswordInput } from "@/components/ui/password-input";
 import { createClient } from "@/lib/supabase/client";
+import {
+  isUserEmailConfirmed,
+  mapOtpError,
+  sanitizeOtpCode,
+} from "@/lib/auth-otp";
 
 const IS_DEV = process.env.NODE_ENV !== "production";
 
@@ -23,6 +28,7 @@ function LoginForm() {
   const [verifyFlow, setVerifyFlow] = useState<"none" | "signup" | "email">("none");
   const [otpCode, setOtpCode] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
+  const verifyingRef = useRef(false);
 
   const [isSignUp, setIsSignUp] = useState(wantsSignUp);
   const [username, setUsername] = useState("");
@@ -69,10 +75,9 @@ function LoginForm() {
   }, [isSignUp, username]);
 
   const verifyCode = useCallback(
-    async (tokenValue: string) => {
-      if (tokenValue.length !== 6 || loading || verifyFlow === "none") return;
-      setError(null);
-      setMessage(null);
+    async (rawTokenValue: string) => {
+      const tokenValue = sanitizeOtpCode(rawTokenValue);
+      if (tokenValue.length !== 6 || verifyingRef.current || verifyFlow === "none") return;
 
       const supabase = createClient();
       if (!supabase) {
@@ -80,6 +85,9 @@ function LoginForm() {
         return;
       }
 
+      verifyingRef.current = true;
+      setError(null);
+      setMessage(null);
       setLoading(true);
       try {
         const guardRes = await fetch("/api/auth/guard", {
@@ -95,24 +103,16 @@ function LoginForm() {
           return;
         }
 
+        const otpType = verifyFlow === "signup" ? "signup" : "email";
         const { error: verifyErr } = await supabase.auth.verifyOtp({
           email: email.trim(),
           token: tokenValue,
-          type: verifyFlow,
+          type: otpType,
         });
 
         if (verifyErr) {
           setFailureCount((c) => c + 1);
-          const msg = verifyErr.message.toLowerCase();
-          if (msg.includes("expired")) {
-            setError("That code has expired (codes last 10 minutes). Tap Resend code.");
-          } else if (msg.includes("rate") || msg.includes("too many")) {
-            setError("Too many attempts. Please wait a few minutes and try again.");
-          } else if (IS_DEV) {
-            setError(`[verify:${verifyFlow}] ${verifyErr.message}`);
-          } else {
-            setError("Incorrect 6-digit code. Please check and try again.");
-          }
+          setError(mapOtpError(verifyErr, IS_DEV));
           return;
         }
 
@@ -127,10 +127,11 @@ function LoginForm() {
         router.push(redirectTo);
         router.refresh();
       } finally {
+        verifyingRef.current = false;
         setLoading(false);
       }
     },
-    [email, failureCount, loading, redirectTo, router, username, verifyFlow]
+    [email, failureCount, redirectTo, router, username, verifyFlow]
   );
 
   async function handleResendCode() {
@@ -336,10 +337,11 @@ function LoginForm() {
           setResendCooldown(60);
         }
       } else {
-        const { error: signInErr } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
+        const { data: signInData, error: signInErr } =
+          await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+          });
         if (signInErr) {
           const lower = signInErr.message.toLowerCase();
           if (lower.includes("email not confirmed") || lower.includes("not confirmed")) {
@@ -355,6 +357,17 @@ function LoginForm() {
           }
           setFailureCount((c) => c + 1);
           setError(IS_DEV ? `[signin] ${signInErr.message}` : "Invalid email or password.");
+        } else if (signInData.user && !isUserEmailConfirmed(signInData.user)) {
+          await supabase.auth.signOut();
+          await supabase.auth.resend({
+            type: "signup",
+            email: email.trim(),
+          });
+          setVerifyFlow("signup");
+          setOtpCode("");
+          setResendCooldown(60);
+          setMessage("Your email isn't confirmed yet. We just sent a new 6-digit code.");
+          return;
         } else {
           router.push(redirectTo);
           router.refresh();
@@ -444,22 +457,20 @@ function LoginForm() {
                 id="otp-code"
                 type="text"
                 autoFocus
+                disabled={loading}
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
                 value={otpCode}
                 onChange={(e) => {
-                  const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
+                  const digits = sanitizeOtpCode(e.target.value);
                   setOtpCode(digits);
                   if (digits.length === 6) {
                     void verifyCode(digits);
                   }
                 }}
                 onPaste={(e) => {
-                  const pasted = e.clipboardData
-                    .getData("text")
-                    .replace(/\D/g, "")
-                    .slice(0, 6);
+                  const pasted = sanitizeOtpCode(e.clipboardData.getData("text"));
                   if (pasted) {
                     e.preventDefault();
                     setOtpCode(pasted);
@@ -469,7 +480,7 @@ function LoginForm() {
                   }
                 }}
                 placeholder="000000"
-                className="nb-input w-full px-4 py-3 text-center font-body text-2xl font-bold tracking-[0.4em] tabular-nums"
+                className="nb-input w-full px-4 py-3 text-center font-body text-2xl font-bold tracking-[0.4em] tabular-nums disabled:opacity-60"
               />
             </div>
 
