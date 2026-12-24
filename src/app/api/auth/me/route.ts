@@ -3,7 +3,8 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getVerifiedAdmin } from "@/lib/admin-auth";
 
 const NO_STORE_HEADERS = {
-  "Cache-Control": "no-store, max-age=0",
+  "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+  Vary: "Cookie",
 };
 
 export async function GET() {

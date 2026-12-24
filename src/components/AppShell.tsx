@@ -39,19 +39,31 @@ export function AppShell({
   useEffect(() => {
     const supabase = createClient();
     if (!supabase) return;
-    supabase.auth.getUser().then(({ data }) => {
-      const nextEmail = data.user?.email ?? null;
+
+    const syncUser = (nextEmail: string | null) => {
       setEmail(nextEmail);
-      if (nextEmail && !initialIsAdmin) {
-        fetch("/api/auth/me", { cache: "no-store" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d) => {
-            if (d?.isAdmin) setIsAdmin(true);
-          })
-          .catch(() => {});
+      if (!nextEmail) {
+        setIsAdmin(false);
+        return;
       }
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          setIsAdmin(Boolean(d?.isAdmin));
+        })
+        .catch(() => setIsAdmin(false));
+    };
+
+    supabase.auth.getUser().then(({ data }) => {
+      syncUser(data.user?.email ?? null);
     });
-  }, [initialIsAdmin]);
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      syncUser(session?.user?.email ?? null);
+    });
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     function onOutside(e: MouseEvent) {
@@ -84,6 +96,8 @@ export function AppShell({
   async function handleSignOut() {
     const supabase = createClient();
     if (supabase) await supabase.auth.signOut();
+    setIsAdmin(false);
+    setEmail(null);
     setAccountOpen(false);
     router.push("/");
     router.refresh();
