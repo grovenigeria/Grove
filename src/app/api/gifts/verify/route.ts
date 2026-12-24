@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isMockPaymentsEnabled } from "@/lib/env";
 import { getPaymentClient } from "@/lib/payments";
+import { resolveReconciliationIssuesForGift } from "@/lib/reconciliation";
 import { hashIp, logAuditEvent, logSecurityEvent } from "@/lib/logger";
 import { rateLimitSliding, recordPaymentFailure } from "@/lib/rate-limit";
 
@@ -119,6 +120,11 @@ export async function GET(req: NextRequest) {
   if (rpcError) {
     return NextResponse.json({ error: rpcError.message }, { status: 400 });
   }
+
+  await resolveReconciliationIssuesForGift(admin, {
+    giftId: existing.id,
+    paymentRef: ref,
+  });
 
   await logAuditEvent({
     actorId: null,

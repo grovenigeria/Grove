@@ -4,6 +4,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getPaymentProvider, isMockPaymentsEnabled } from "@/lib/env";
 import { getPaymentClient } from "@/lib/payments";
 import { logStructured, logSecurityEvent } from "@/lib/logger";
+import {
+  resolveReconciliationIssuesForGift,
+  upsertOpenReconciliationIssue,
+} from "@/lib/reconciliation";
 
 function verifyCronSecret(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
@@ -109,6 +113,10 @@ export async function GET(req: NextRequest) {
               p_paid_amount_kobo: tx.amountKobo,
               p_currency: "NGN",
             });
+            await resolveReconciliationIssuesForGift(admin, {
+              giftId: gift.id,
+              paymentRef: gift.payment_ref,
+            });
             verifiedCount += 1;
           } else if (
             tx.status === "failed" ||
@@ -145,13 +153,18 @@ export async function GET(req: NextRequest) {
           const expectedCharge = Number(gift.charge_kobo || gift.amount_kobo);
           if (!tx.verified || tx.currency !== "NGN" || tx.amountKobo !== expectedCharge) {
             mismatchCount += 1;
-            await admin.from("reconciliation_issues").insert({
-              payment_ref: gift.payment_ref,
-              gift_id: gift.id,
-              issue_type: "amount_or_status_mismatch",
-              expected_kobo: expectedCharge,
-              actual_kobo: tx.amountKobo,
+            await upsertOpenReconciliationIssue(admin, {
+              paymentRef: gift.payment_ref,
+              giftId: gift.id,
+              issueType: "amount_or_status_mismatch",
+              expectedKobo: expectedCharge,
+              actualKobo: tx.amountKobo,
               detail: `${provider} status=${tx.status} currency=${tx.currency}`,
+            });
+          } else {
+            await resolveReconciliationIssuesForGift(admin, {
+              giftId: gift.id,
+              paymentRef: gift.payment_ref,
             });
           }
         } catch {

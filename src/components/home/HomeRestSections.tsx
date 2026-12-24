@@ -94,7 +94,7 @@ const FAQS = [
   {
     num: "04",
     q: "How much does Grove charge?",
-    a: "Planting a tree is free. A 4% platform fee applies per gift, and givers can choose to cover it at checkout so you receive 100%.",
+    a: "Planting a tree is free. A 4% platform fee is added at checkout so the tree owner always receives 100% of the gift.",
     strip: "#7BD389",
   },
   {

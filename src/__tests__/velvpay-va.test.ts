@@ -37,9 +37,29 @@ vi.mock("@/lib/supabase/admin", () => ({
       }
       if (table === "reconciliation_issues") {
         return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                eq: () => ({
+                  limit: () => ({
+                    maybeSingle: () => Promise.resolve({ data: null, error: null }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+          update: () => ({
+            eq: () => ({
+              eq: () => Promise.resolve({ data: null, error: null }),
+            }),
+          }),
           insert: (row: Record<string, unknown>) => {
             mockNeedsReviewInserts.push(row);
-            return Promise.resolve({ data: null, error: null });
+            return {
+              select: () => ({
+                maybeSingle: () => Promise.resolve({ data: { id: "ri-1" }, error: null }),
+              }),
+            };
           },
         };
       }

@@ -285,16 +285,30 @@ export function AdminShell({
   const runAction = useCallback(
     async (payload: Record<string, unknown>) => {
       if (previewData) return { ok: true };
-      const res = await fetch("/api/admin", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok) {
-        await refresh();
+      try {
+        const res = await fetch("/api/admin", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json().catch(() => null);
+        if (res.ok) {
+          await refresh();
+          return json ?? { ok: true };
+        }
+        return {
+          ok: false,
+          error:
+            (json as { error?: string } | null)?.error ||
+            "Action failed. Please try again.",
+          requiresReauth: Boolean((json as { requiresReauth?: boolean } | null)?.requiresReauth),
+        };
+      } catch {
+        return {
+          ok: false,
+          error: "Network error. Please try again.",
+        };
       }
-      return res.ok ? json : null;
     },
     [previewData, refresh]
   );

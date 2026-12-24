@@ -62,7 +62,27 @@ const mockAdminClient = {
     }
     if (table === "reconciliation_issues") {
       return {
-        insert: () => Promise.resolve({ data: null, error: null }),
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              eq: () => ({
+                limit: () => ({
+                  maybeSingle: () => Promise.resolve({ data: null, error: null }),
+                }),
+              }),
+            }),
+          }),
+        }),
+        update: () => ({
+          eq: () => ({
+            eq: () => Promise.resolve({ data: null, error: null }),
+          }),
+        }),
+        insert: () => ({
+          select: () => ({
+            maybeSingle: () => Promise.resolve({ data: { id: "ri-1" }, error: null }),
+          }),
+        }),
       };
     }
     if (table === "trees") {

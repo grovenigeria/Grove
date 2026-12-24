@@ -6,6 +6,7 @@ import { isSecuritySoftMode } from "@/lib/env";
 import { sendPayoutPaidEmail, sendPayoutRejectedEmail } from "@/lib/email";
 import { verifySameOrigin } from "@/lib/csrf";
 import { logAuditEvent } from "@/lib/logger";
+import { resolveReconciliationIssuesForGift } from "@/lib/reconciliation";
 
 type AdminContext = {
   userId: string;
@@ -513,10 +514,18 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Issue not found" }, { status: 404 });
     }
     if (!issue.resolved && issue.payment_ref) {
-      await admin.rpc("confirm_gift_and_assign_slot", {
+      const { error: rpcErr } = await admin.rpc("confirm_gift_and_assign_slot", {
         p_payment_ref: issue.payment_ref,
         p_paid_amount_kobo: Number(issue.actual_kobo || 0),
         p_currency: "NGN",
+      });
+      if (rpcErr) {
+        return NextResponse.json({ error: rpcErr.message }, { status: 400 });
+      }
+      await resolveReconciliationIssuesForGift(admin, {
+        giftId: issue.gift_id,
+        paymentRef: issue.payment_ref,
+        resolution: "confirmed",
       });
     }
     await admin

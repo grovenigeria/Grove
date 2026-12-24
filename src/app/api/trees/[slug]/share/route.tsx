@@ -1,5 +1,4 @@
 import { NextRequest } from "next/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { getPublicTreePayload } from "@/lib/tree-service";
 import { DEMO_TREE_PAYLOAD } from "@/lib/demo-data";
 import {
@@ -59,20 +58,6 @@ function buildSimulatedDemoPayload(
   };
 }
 
-async function getTopOptedInGifter(treeId: string): Promise<string | null> {
-  const admin = createAdminClient();
-  if (!admin) return null;
-  const { data } = await admin.rpc("get_tree_top_gifters", {
-    p_tree_id: treeId,
-    p_limit: 1,
-    p_offset: 0,
-  });
-  if (Array.isArray(data) && data[0]?.display_name) {
-    return `@${String(data[0].display_name).replace(/^@/, "")}`;
-  }
-  return null;
-}
-
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ slug: string }> }
@@ -106,12 +91,7 @@ export async function GET(
     return renderGenericGroveShareCard(format);
   }
 
-  let topGifterHandle: string | null = null;
-  if (slug.toLowerCase() === "demo") {
-    topGifterHandle = "@KEMI_O";
-  } else {
-    topGifterHandle = await getTopOptedInGifter(payload.tree.id);
-  }
+  const topGifterHandle: string | null = null;
 
   if (simBoxesRaw !== null) {
     const parsedBoxes = Math.max(0, Number(simBoxesRaw) || 0);
@@ -120,9 +100,6 @@ export async function GET(
       parsedBoxes,
       simWishes || Boolean(payload.tree.include_wishes_on_share)
     );
-    if (parsedBoxes === 0) {
-      topGifterHandle = null;
-    }
   }
 
   return renderTreeShareCard({

@@ -93,10 +93,6 @@ async function DashboardContent() {
   const gifts = giftsRes.data ?? [];
   const totalBoxes = gifts.reduce((sum, g) => sum + Number(g.quantity || 1), 0);
   const totalRaisedKobo = gifts.reduce((sum, g) => sum + Number(g.amount_kobo || 0), 0);
-  const totalFeesKobo = gifts.reduce(
-    (sum, g) => sum + (g.cover_fee ? 0 : Number(g.fee_kobo || 0)),
-    0
-  );
 
   const ledgerRows = ledgerRes.data ?? [];
   const availableBalanceKobo =
@@ -114,7 +110,6 @@ async function DashboardContent() {
       : Math.max(
           0,
           totalRaisedKobo -
-            totalFeesKobo -
             (payoutsRes.data ?? [])
               .filter((p) => p.status === "pending" || p.status === "paid")
               .reduce((sum, p) => sum + Number(p.amount_kobo || 0), 0)

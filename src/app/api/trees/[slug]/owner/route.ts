@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sanitizeUserText } from "@/lib/security";
-import { getMaxBoxesPerGift } from "@/lib/env";
+import { getMaxBoxesPerGift, getMinPayoutKobo } from "@/lib/env";
 import { isBlockedSlugOrTitle } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
 import { logAuditEvent } from "@/lib/logger";
@@ -87,10 +87,7 @@ export async function GET(
 
   const gifts = giftsRes.data ?? [];
   const totalRaisedKobo = gifts.reduce((acc, g) => acc + Number(g.amount_kobo || 0), 0);
-  const totalFeesKobo = gifts.reduce(
-    (acc, g) => acc + (g.cover_fee ? 0 : Number(g.fee_kobo || 0)),
-    0
-  );
+  const totalFeesKobo = gifts.reduce((acc, g) => acc + Number(g.fee_kobo || 0), 0);
   const totalBoxes = gifts.reduce((acc, g) => acc + Number(g.quantity || 1), 0);
 
   // Compute available balance from immutable ledger entries (fallback if no ledger rows)
@@ -111,7 +108,7 @@ export async function GET(
 
   const availableBalanceKobo = hasLedger
     ? Math.max(0, ledgerBalanceKobo)
-    : Math.max(0, totalRaisedKobo - totalFeesKobo - paidOrPendingKobo);
+    : Math.max(0, totalRaisedKobo - paidOrPendingKobo);
 
   return NextResponse.json({
     tree,
@@ -125,6 +122,7 @@ export async function GET(
       availableBalanceKobo,
       totalBoxes,
       giftCount: gifts.length,
+      minPayoutKobo: getMinPayoutKobo(),
     },
   });
 }
@@ -301,10 +299,6 @@ export async function DELETE(
   const ledgerRows = ledgerRes.data ?? [];
   const gifts = giftsRes.data ?? [];
   const totalRaisedKobo = gifts.reduce((acc, g) => acc + Number(g.amount_kobo || 0), 0);
-  const totalFeesKobo = gifts.reduce(
-    (acc, g) => acc + (g.cover_fee ? 0 : Number(g.fee_kobo || 0)),
-    0
-  );
   const paidOrPendingKobo = payouts
     .filter((p) => p.status === "pending" || p.status === "paid" || p.status === "processing")
     .reduce((acc, p) => acc + Number(p.amount_kobo || 0), 0);
@@ -321,7 +315,7 @@ export async function DELETE(
             return sum;
           }, 0)
         )
-      : Math.max(0, totalRaisedKobo - totalFeesKobo - paidOrPendingKobo);
+      : Math.max(0, totalRaisedKobo - paidOrPendingKobo);
 
   if (availableBalanceKobo > 0) {
     return NextResponse.json(

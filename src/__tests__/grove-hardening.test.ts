@@ -10,11 +10,11 @@ import {
   getGroveSaplingCount,
 } from "@/lib/growth";
 
-function computeBoxTotal(quantity: number, unitKobo: number, feePct: number, coverFee: boolean) {
+function computeBoxTotal(quantity: number, unitKobo: number, feePct: number) {
   const amountKobo = quantity * unitKobo;
   const feeKobo = Math.round((amountKobo * feePct) / 100);
-  const chargeKobo = coverFee ? amountKobo + feeKobo : amountKobo;
-  return { amountKobo, feeKobo, chargeKobo };
+  const chargeKobo = amountKobo + feeKobo;
+  return { amountKobo, feeKobo, chargeKobo, ownerReceivesKobo: amountKobo };
 }
 
 function verifyWebhookHmac(rawBody: string, sig: string, secret: string) {
@@ -26,18 +26,18 @@ function verifyWebhookHmac(rawBody: string, sig: string, secret: string) {
 }
 
 describe("Grove money & boxes math", () => {
-  it("computes integer kobo totals and fees accurately", () => {
-    const res = computeBoxTotal(5, 100000, 4, true);
-    expect(res.amountKobo).toBe(500000);
-    expect(res.feeKobo).toBe(20000);
-    expect(res.chargeKobo).toBe(520000);
-  });
+  it("computes fixed box total + 4% fee for 1 box and 10 boxes, crediting full box value to owner", () => {
+    const oneBox = computeBoxTotal(1, 100000, 4);
+    expect(oneBox.amountKobo).toBe(100000);
+    expect(oneBox.feeKobo).toBe(4000);
+    expect(oneBox.chargeKobo).toBe(104000);
+    expect(oneBox.ownerReceivesKobo).toBe(100000);
 
-  it("keeps charge equal to gift amount when giver does not cover fee", () => {
-    const res = computeBoxTotal(10, 100000, 4, false);
-    expect(res.amountKobo).toBe(1000000);
-    expect(res.feeKobo).toBe(40000);
-    expect(res.chargeKobo).toBe(1000000);
+    const tenBoxes = computeBoxTotal(10, 100000, 4);
+    expect(tenBoxes.amountKobo).toBe(1000000);
+    expect(tenBoxes.feeKobo).toBe(40000);
+    expect(tenBoxes.chargeKobo).toBe(1040000);
+    expect(tenBoxes.ownerReceivesKobo).toBe(1000000);
   });
 
   it("enforces sane default gift & box limits (200 boxes max, rejects MAX+1)", () => {
@@ -47,14 +47,14 @@ describe("Grove money & boxes math", () => {
     expect(maxBoxes).toBe(200);
 
     // 200 boxes is allowed and fits within MAX_GIFT_KOBO
-    const atMax = computeBoxTotal(200, 100000, 4, false);
+    const atMax = computeBoxTotal(200, 100000, 4);
     expect(atMax.amountKobo).toBe(20000000);
     expect(atMax.amountKobo).toBeLessThanOrEqual(getMaxGiftKobo());
 
     // MAX + 1 exceeds both maxBoxesPerGift and MAX_GIFT_KOBO
     const overMax = maxBoxes + 1;
     expect(overMax).toBeGreaterThan(maxBoxes);
-    expect(computeBoxTotal(overMax, 100000, 4, false).amountKobo).toBeGreaterThan(
+    expect(computeBoxTotal(overMax, 100000, 4).amountKobo).toBeGreaterThan(
       getMaxGiftKobo()
     );
   });

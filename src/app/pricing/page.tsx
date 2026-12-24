@@ -23,8 +23,8 @@ export default function PricingPage() {
               Free to plant. Simple 4% fee per gift.
             </h1>
             <p className="mt-4 max-w-2xl text-lg font-medium text-[#111]/80 sm:text-xl">
-              No monthly fees, no setup charges. Givers can cover the 4% fee at checkout so
-              you keep 100% of the gift.
+              No monthly fees, no setup charges. A 4% platform fee is added at checkout so
+              the tree owner always receives 100% of every gift box.
             </p>
           </div>
         </section>
@@ -63,7 +63,7 @@ export default function PricingPage() {
                   <tr>
                     <td className="p-4 font-bold">Platform fee</td>
                     <td className="p-4 font-body tabular-nums font-bold">4% per gift</td>
-                    <td className="p-4">Giver can cover it at checkout (on by default).</td>
+                    <td className="p-4">Added at checkout; owner receives 100% of box value.</td>
                   </tr>
                   <tr>
                     <td className="p-4 font-bold">Bank payout</td>

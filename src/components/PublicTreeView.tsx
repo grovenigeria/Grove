@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import confetti from "canvas-confetti";
 import type { PublicGift, PublicTreePayload } from "@/lib/types";
 import { getGrowthStage, getNextGrowthStage } from "@/lib/growth";
@@ -41,9 +40,6 @@ export function PublicTreeView({
   const [stageBurst, setStageBurst] = useState(false);
   const [stageBanner, setStageBanner] = useState<string | null>(null);
   const [hapticsOn, setHapticsOn] = useState(true);
-  const [topGifters, setTopGifters] = useState<
-    Array<{ rank: number; displayName: string; boxes: number }>
-  >([]);
   const [shareFormat, setShareFormat] = useState<"og" | "story" | "square">("og");
   const [sharingImage, setSharingImage] = useState(false);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
@@ -53,15 +49,6 @@ export function PublicTreeView({
   useEffect(() => {
     queueMicrotask(() => setHapticsOn(isHapticsEnabled()));
   }, []);
-
-  useEffect(() => {
-    fetch(`/api/leaderboard?scope=tree&treeId=${encodeURIComponent(payload.tree.id)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (Array.isArray(d?.gifters)) setTopGifters(d.gifters);
-      })
-      .catch(() => {});
-  }, [payload.tree.id, payload.totalBoxes]);
 
   const fireConfetti = useCallback(() => {
     if (
@@ -464,33 +451,6 @@ export function PublicTreeView({
             </label>
           </div>
         </section>
-
-        {/* Per-Tree Top Gifters Leaderboard */}
-        {topGifters.length > 0 && (
-          <section className="mx-auto max-w-[540px] rounded-[20px] border-[2px] border-[#111] bg-white p-5 text-[#111]">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-xl text-[#12372A]">Top gifters</h2>
-              <Link href="/leaderboard" className="text-xs font-bold underline">
-                Global leaderboard
-              </Link>
-            </div>
-            <ol className="mt-3 space-y-2">
-              {topGifters.slice(0, 5).map((g) => (
-                <li
-                  key={`${g.rank}-${g.displayName}`}
-                  className="flex items-center justify-between rounded-[12px] bg-[#FFF6E5] px-3.5 py-2 text-sm font-bold"
-                >
-                  <span>
-                    #{g.rank} {g.displayName}
-                  </span>
-                  <span className="tabular-nums">
-                    {g.boxes} {g.boxes === 1 ? "box" : "boxes"}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
 
         <div className="text-center">
           <button

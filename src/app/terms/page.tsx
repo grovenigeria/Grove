@@ -32,7 +32,7 @@ function getTermsSections(processorName: string): DocSection[] {
       title: "3. Payments & Fees",
       paragraphs: [
         `All payments are processed securely by ${processorName}. Grove never sees or stores your card details or bank PIN.`,
-        "Grove charges a 4% platform fee per confirmed gift. At checkout, givers may choose to cover this fee so the tree owner receives 100% of the selected gift tier.",
+        "Grove adds a 4% platform fee per confirmed gift at checkout, so the tree owner receives 100% of the box value.",
       ],
     },
     {

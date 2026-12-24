@@ -1,14 +1,26 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useAdminData } from "@/components/admin/AdminShell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ToastProvider";
 import { formatNaira } from "@/lib/security";
+import {
+  isRealSuspiciousPaymentEvent,
+  shouldCountReconciliationIssueAsSuspicious,
+} from "@/lib/reconciliation";
 
 export default function AdminRiskPage() {
   const { data, runAction } = useAdminData();
+  const { showToast } = useToast();
+  const [busyIssueId, setBusyIssueId] = useState<string | null>(null);
+  const [actionBanner, setActionBanner] = useState<{
+    message: string;
+    requiresReauth?: boolean;
+  } | null>(null);
 
   const summary = useMemo(() => {
     if (!data) return null;
@@ -21,11 +33,11 @@ export default function AdminRiskPage() {
     const turnstileFails = data.securityEvents.filter((e) =>
       e.event_type.includes("turnstile")
     );
-    const suspiciousPayments = data.securityEvents.filter(
-      (e) =>
-        e.event_type.includes("webhook") ||
-        e.event_type.includes("payment") ||
-        e.event_type.includes("card")
+    const suspiciousPayments = data.securityEvents.filter((e) =>
+      isRealSuspiciousPaymentEvent(e.event_type)
+    );
+    const openNeedsReview = data.reconciliationIssues.filter((i) =>
+      shouldCountReconciliationIssueAsSuspicious(i)
     );
     const bannedUsers = data.users.filter((u) => u.is_banned);
     return {
@@ -33,9 +45,42 @@ export default function AdminRiskPage() {
       rateLimits,
       turnstileFails,
       suspiciousPayments,
+      openNeedsReview,
       bannedUsers,
     };
   }, [data]);
+
+  async function handleReviewAction(
+    issueId: string,
+    action: "confirm_reconciliation_issue" | "ignore_reconciliation_issue"
+  ) {
+    setBusyIssueId(issueId);
+    setActionBanner(null);
+    try {
+      const res = (await runAction({ action, issueId })) as {
+        ok?: boolean;
+        error?: string;
+        requiresReauth?: boolean;
+      } | null;
+
+      if (res && res.ok !== false && !res.error) {
+        showToast(
+          action === "confirm_reconciliation_issue"
+            ? "Payment confirmed and gift updated."
+            : "Payment issue marked as ignored.",
+          "success"
+        );
+      } else {
+        const msg = res?.requiresReauth
+          ? "Please sign in again to continue."
+          : res?.error || "Could not complete action.";
+        setActionBanner({ message: msg, requiresReauth: Boolean(res?.requiresReauth) });
+        showToast(msg, "error");
+      }
+    } finally {
+      setBusyIssueId(null);
+    }
+  }
 
   if (!data || !summary) return null;
 
@@ -81,7 +126,7 @@ export default function AdminRiskPage() {
               Suspicious Payments
             </div>
             <div className="mt-1 font-display text-3xl text-[#D9381E] tabular-nums">
-              {summary.suspiciousPayments.length + data.reconciliationIssues.length}
+              {summary.suspiciousPayments.length + summary.openNeedsReview.length}
             </div>
           </CardContent>
         </Card>
@@ -98,6 +143,19 @@ export default function AdminRiskPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2.5">
+          {actionBanner && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border-[2px] border-[#111] bg-[#FF6B35]/20 p-3 text-xs font-bold text-[#111]">
+              <span>{actionBanner.message}</span>
+              {actionBanner.requiresReauth && (
+                <Link
+                  href="/login?redirectTo=/admin/risk"
+                  className="rounded-[10px] border-[2px] border-[#111] bg-white px-3 py-1 text-xs font-bold hover:bg-[#FFE27A]"
+                >
+                  Sign in again
+                </Link>
+              )}
+            </div>
+          )}
           {data.reconciliationIssues.filter((i) => !i.resolved).length === 0 ? (
             <p className="py-4 text-center text-xs font-medium text-[#111]/60">
               No payments waiting for review.
@@ -132,28 +190,30 @@ export default function AdminRiskPage() {
                         type="button"
                         size="sm"
                         variant="secondary"
+                        disabled={busyIssueId === issue.id}
                         onClick={() =>
-                          void runAction({
-                            action: "confirm_reconciliation_issue",
-                            issueId: issue.id,
-                          })
+                          void handleReviewAction(
+                            issue.id,
+                            "confirm_reconciliation_issue"
+                          )
                         }
                       >
-                        Confirm
+                        {busyIssueId === issue.id ? "Working..." : "Confirm"}
                       </Button>
                     )}
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
+                      disabled={busyIssueId === issue.id}
                       onClick={() =>
-                        void runAction({
-                          action: "ignore_reconciliation_issue",
-                          issueId: issue.id,
-                        })
+                        void handleReviewAction(
+                          issue.id,
+                          "ignore_reconciliation_issue"
+                        )
                       }
                     >
-                      Ignore
+                      {busyIssueId === issue.id ? "Working..." : "Ignore"}
                     </Button>
                   </div>
                 </div>

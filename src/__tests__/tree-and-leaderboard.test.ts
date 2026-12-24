@@ -46,9 +46,9 @@ describe("Deterministic ornament placement & growth stages", () => {
 });
 
 describe("Leaderboard privacy", () => {
-  it("returns only displayName, boxes, and rank — never emails or amounts", async () => {
+  it("returns only Top Trees (slug, title, boxes, rank) — never giver names, emails, or amounts", async () => {
     const res = await leaderboardGet(
-      new NextRequest("http://localhost:3000/api/leaderboard?scope=global&period=all")
+      new NextRequest("http://localhost:3000/api/leaderboard?scope=global")
     );
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -56,7 +56,8 @@ describe("Leaderboard privacy", () => {
     expect(raw).not.toContain("email");
     expect(raw).not.toContain("amount_kobo");
     expect(raw).not.toContain("₦");
-    expect(Array.isArray(body.gifters)).toBe(true);
-    expect(Object.keys(body.gifters[0])).toEqual(["rank", "displayName", "boxes"]);
+    expect(body.gifters).toBeUndefined();
+    expect(Array.isArray(body.trees)).toBe(true);
+    expect(Object.keys(body.trees[0])).toEqual(["rank", "slug", "title", "boxes"]);
   });
 });

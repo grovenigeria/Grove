@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { verifySameOrigin } from "@/lib/csrf";
 import { rateLimitSliding } from "@/lib/rate-limit";
 import { logAuditEvent } from "@/lib/logger";
-import { getDailyPayoutCapKobo, getNewAccountHoldDays } from "@/lib/env";
+import { getDailyPayoutCapKobo, getMinPayoutKobo } from "@/lib/env";
 import {
   getBankResolverProviderId,
   isSavedAccountVerified,
@@ -107,23 +107,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // New account hold check
-  const holdDays = getNewAccountHoldDays();
-  const accountAgeMs =
-    Date.now() - new Date(ownerProfile.created_at ?? tree.created_at).getTime();
-  if (accountAgeMs < holdDays * 24 * 3600 * 1000) {
-    const { count: priorPayouts } = await admin
-      .from("payouts")
-      .select("id", { count: "exact", head: true })
-      .eq("owner_id", user.id);
-    if ((priorPayouts ?? 0) === 0 && accountAgeMs < 48 * 3600 * 1000) {
-      return NextResponse.json(
-        { error: "First payout on a new account is held for 48 hours for safety." },
-        { status: 403 }
-      );
-    }
-  }
-
   // Check daily payout cap
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
@@ -147,9 +130,10 @@ export async function POST(req: NextRequest) {
   }
 
   // Atomic ledger-based payout request RPC
+  const minPayoutKobo = getMinPayoutKobo();
   const { data: payoutRow, error: rpcErr } = await admin.rpc("request_tree_payout", {
     p_tree_id: tree.id,
-    p_min_kobo: 100000,
+    p_min_kobo: minPayoutKobo,
   });
 
   if (rpcErr) {

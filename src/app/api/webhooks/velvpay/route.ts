@@ -6,6 +6,10 @@ import { getVelvPayConfig, isMockPaymentsEnabled } from "@/lib/env";
 import { hashIp, logAuditEvent, logSecurityEvent, logStructured } from "@/lib/logger";
 import { recordPaymentFailure } from "@/lib/rate-limit";
 import { normalizeVelvPayStatus, velvpayProvider } from "@/lib/payments/velvpay";
+import {
+  resolveReconciliationIssuesForGift,
+  upsertOpenReconciliationIssue,
+} from "@/lib/reconciliation";
 
 const MAX_REPLAY_AGE_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -209,18 +213,18 @@ export async function POST(req: NextRequest) {
 
   if (!existingGift) {
     if (normalizedStatus === "success") {
-      await admin.from("reconciliation_issues").insert({
-        payment_ref: lookupRef,
-        issue_type: "needs_review",
-        expected_kobo: 0,
-        actual_kobo:
+      await upsertOpenReconciliationIssue(admin, {
+        paymentRef: lookupRef,
+        issueType: "needs_review",
+        expectedKobo: 0,
+        actualKobo:
           typeof tx.amount === "number"
             ? Math.round(tx.amount)
             : typeof tx.amountInNaira === "number"
               ? Math.round(tx.amountInNaira * 100)
               : 0,
-        velv_reference: ref || null,
-        velv_transaction_id: txId || null,
+        velvReference: ref || null,
+        velvTransactionId: txId || null,
         detail: "Unknown reference on VelvPay success webhook",
       });
     }
@@ -303,14 +307,14 @@ export async function POST(req: NextRequest) {
       path: "/api/webhooks/velvpay",
       detail: `Ref ${lookupRef}: expected ${expectedCharge}, got ${paidAmountKobo}`,
     });
-    await admin.from("reconciliation_issues").insert({
-      payment_ref: existingGift.payment_ref || lookupRef,
-      gift_id: existingGift.id,
-      issue_type: "needs_review",
-      expected_kobo: expectedCharge,
-      actual_kobo: paidAmountKobo,
-      velv_reference: existingGift.velv_reference || ref || null,
-      velv_transaction_id: existingGift.velv_transaction_id || txId || null,
+    await upsertOpenReconciliationIssue(admin, {
+      paymentRef: existingGift.payment_ref || lookupRef,
+      giftId: existingGift.id,
+      issueType: "needs_review",
+      expectedKobo: expectedCharge,
+      actualKobo: paidAmountKobo,
+      velvReference: existingGift.velv_reference || ref || null,
+      velvTransactionId: existingGift.velv_transaction_id || txId || null,
       detail: `Amount mismatch (${paidAmountKobo} vs expected ${expectedCharge})`,
     });
     if (logRow?.id) {
@@ -339,14 +343,14 @@ export async function POST(req: NextRequest) {
           path: "/api/webhooks/velvpay",
           detail: `VelvPay verify mismatch for ref ${lookupRef}`,
         });
-        await admin.from("reconciliation_issues").insert({
-          payment_ref: existingGift.payment_ref || lookupRef,
-          gift_id: existingGift.id,
-          issue_type: "needs_review",
-          expected_kobo: expectedCharge,
-          actual_kobo: verifyResult.amountKobo,
-          velv_reference: existingGift.velv_reference || ref || null,
-          velv_transaction_id: existingGift.velv_transaction_id || txId || null,
+        await upsertOpenReconciliationIssue(admin, {
+          paymentRef: existingGift.payment_ref || lookupRef,
+          giftId: existingGift.id,
+          issueType: "needs_review",
+          expectedKobo: expectedCharge,
+          actualKobo: verifyResult.amountKobo,
+          velvReference: existingGift.velv_reference || ref || null,
+          velvTransactionId: existingGift.velv_transaction_id || txId || null,
           detail: `VelvPay verify mismatch (status=${verifyResult.status}, amount=${verifyResult.amountKobo})`,
         });
         if (logRow?.id) {
@@ -388,6 +392,11 @@ export async function POST(req: NextRequest) {
   if (logRow?.id) {
     await admin.from("webhook_logs").update({ status: "processed" }).eq("id", logRow.id);
   }
+
+  await resolveReconciliationIssuesForGift(admin, {
+    giftId: existingGift.id,
+    paymentRef: confirmRef,
+  });
 
   await logAuditEvent({
     actorId: null,

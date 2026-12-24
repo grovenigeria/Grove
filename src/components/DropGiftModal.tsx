@@ -46,10 +46,7 @@ export function DropGiftModal({
   const [giverName, setGiverName] = useState("");
   const [email, setEmail] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
-  const [showOnLeaderboard, setShowOnLeaderboard] = useState(false);
-  const [leaderboardName, setLeaderboardName] = useState("");
   const [message, setMessage] = useState("");
-  const [coverFee, setCoverFee] = useState(true);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -57,6 +54,8 @@ export function DropGiftModal({
   const [successGift, setSuccessGift] = useState<PublicGift | null>(null);
   const [vaState, setVaState] = useState<{
     reference: string;
+    baseKobo: number;
+    feeKobo: number;
     amountKobo: number;
     accountNumber: string;
     bankName: string;
@@ -65,6 +64,8 @@ export function DropGiftModal({
   const [vaExpired, setVaExpired] = useState(false);
   const [vaSecondsLeft, setVaSecondsLeft] = useState(0);
   const [copiedAcct, setCopiedAcct] = useState(false);
+  const [copiedAmt, setCopiedAmt] = useState(false);
+  const [copiedRef, setCopiedRef] = useState(false);
 
   const isTestMode = usePaymentTestMode();
   const selectedTier = tiers.find((t) => t.id === selectedTierId) ?? tiers[0];
@@ -75,7 +76,7 @@ export function DropGiftModal({
       ? effectiveBoxPriceKobo * quantity
       : selectedTier?.amount_kobo ?? 0;
   const feeKobo = Math.round((baseKobo * platformFeePercent) / 100);
-  const totalChargeKobo = coverFee ? baseKobo + feeKobo : baseKobo;
+  const totalChargeKobo = baseKobo + feeKobo;
 
   function handleClose() {
     setSuccessGift(null);
@@ -168,11 +169,6 @@ export function DropGiftModal({
       setError("Please enter your name or choose to send anonymously.");
       return;
     }
-    if (showOnLeaderboard && leaderboardName.trim().length < 2) {
-      triggerHaptic("error");
-      setError("Enter a display name (at least 2 chars) to appear on leaderboards.");
-      return;
-    }
 
     if (treeSlug === "demo" && onDemoGiftConfirmed) {
       const demoGift: PublicGift = {
@@ -217,11 +213,8 @@ export function DropGiftModal({
           quantity: effectiveMode === "boxes" ? quantity : 1,
           giverName: isAnonymous ? "Anonymous" : giverName.trim(),
           isAnonymous,
-          showOnLeaderboard,
-          leaderboardName: showOnLeaderboard ? leaderboardName.trim() : undefined,
           message: message.trim() || undefined,
           giverEmail: email.trim() || undefined,
-          coverFee,
           turnstileToken: turnstileToken || undefined,
         }),
       });
@@ -240,6 +233,8 @@ export function DropGiftModal({
         setVaExpired(false);
         setVaState({
           reference: String(data.reference),
+          baseKobo: Number(data.baseKobo ?? baseKobo),
+          feeKobo: Number(data.feeKobo ?? feeKobo),
           amountKobo: Number(data.amountKobo),
           accountNumber: String(data.accountNumber),
           bankName: String(data.bankName),
@@ -327,6 +322,13 @@ export function DropGiftModal({
                   <div className="mt-1 font-display text-4xl text-[#12372A] tabular-nums">
                     {formatNaira(vaState.amountKobo)}
                   </div>
+                  <div className="mt-1.5 text-xs font-bold text-[#111]/75 tabular-nums">
+                    {formatNaira(vaState.baseKobo)} + {formatNaira(vaState.feeKobo)} fee ={" "}
+                    {formatNaira(vaState.amountKobo)}
+                  </div>
+                  <p className="mt-2 text-xs font-bold text-[#D9381E] tabular-nums">
+                    Send exactly {formatNaira(vaState.amountKobo)}. A different amount can delay your gift.
+                  </p>
                 </div>
 
                 <div className="space-y-3 rounded-[18px] border-[2px] border-[#111] bg-white p-4">
@@ -338,7 +340,7 @@ export function DropGiftModal({
                       {vaState.bankName}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-3 border-t border-[#111]/15 pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#111]/15 pt-3">
                     <div>
                       <div className="text-[11px] font-bold uppercase text-[#111]/60">
                         Account Number
@@ -347,19 +349,66 @@ export function DropGiftModal({
                         {vaState.accountNumber}
                       </div>
                     </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(vaState.accountNumber);
+                          setCopiedAcct(true);
+                          setTimeout(() => setCopiedAcct(false), 2000);
+                        }}
+                        className="nb-btn min-h-[44px] bg-[#FFE27A] px-4 text-xs font-bold text-[#111]"
+                      >
+                        {copiedAcct ? "Copied!" : "Copy account number"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(
+                            String(Math.round(vaState.amountKobo / 100))
+                          );
+                          setCopiedAmt(true);
+                          setTimeout(() => setCopiedAmt(false), 2000);
+                        }}
+                        className="nb-btn min-h-[44px] bg-white px-4 text-xs font-bold text-[#111]"
+                      >
+                        {copiedAmt ? "Copied!" : "Copy amount"}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-[#111]/15 pt-3">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold uppercase text-[#111]/60">
+                        Gift Reference
+                      </div>
+                      <div className="truncate font-body text-xs font-extrabold text-[#111] tabular-nums">
+                        {vaState.reference}
+                      </div>
+                    </div>
                     <button
                       type="button"
                       onClick={async () => {
-                        await navigator.clipboard.writeText(vaState.accountNumber);
-                        setCopiedAcct(true);
-                        setTimeout(() => setCopiedAcct(false), 2000);
+                        await navigator.clipboard.writeText(vaState.reference);
+                        setCopiedRef(true);
+                        setTimeout(() => setCopiedRef(false), 2000);
                       }}
-                      className="nb-btn min-h-[44px] bg-[#FFE27A] px-4 text-xs font-bold text-[#111]"
+                      className="nb-btn min-h-[40px] shrink-0 bg-white px-3 text-xs font-bold text-[#111]"
                     >
-                      {copiedAcct ? "Copied!" : "Copy"}
+                      {copiedRef ? "Copied!" : "Copy ref"}
                     </button>
                   </div>
                 </div>
+
+                <p className="text-xs font-medium text-[#111]/75">
+                  Sent a different amount or something went wrong? Email{" "}
+                  <a
+                    href="mailto:grovenigeria@gmail.com"
+                    className="font-bold underline"
+                  >
+                    grovenigeria@gmail.com
+                  </a>{" "}
+                  with this reference and your receipt.
+                </p>
 
                 {vaExpired ? (
                   <div className="space-y-3 rounded-[16px] border-[2px] border-[#111] bg-[#FF6B35]/20 p-4 text-center">
@@ -580,35 +629,6 @@ export function DropGiftModal({
                   />
                 </div>
 
-                {/* Opt-in Leaderboard Privacy Control */}
-                <div className="space-y-2 rounded-[14px] border-[2px] border-[#111]/15 bg-[#FFF6E5] p-3.5">
-                  <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold">
-                    <input
-                      type="checkbox"
-                      checked={showOnLeaderboard}
-                      onChange={(e) => {
-                        setShowOnLeaderboard(e.target.checked);
-                        if (e.target.checked && !leaderboardName && !isAnonymous && giverName) {
-                          setLeaderboardName(giverName.slice(0, 30));
-                        }
-                      }}
-                      className="h-4 w-4 accent-[#FF6B35]"
-                    />
-                    <span>Show me on leaderboards (box count only, never amounts)</span>
-                  </label>
-                  {showOnLeaderboard && (
-                    <input
-                      type="text"
-                      maxLength={30}
-                      value={leaderboardName}
-                      onChange={(e) => setLeaderboardName(e.target.value)}
-                      placeholder="Display name for leaderboard"
-                      aria-label="Leaderboard display name"
-                      className="w-full rounded-[12px] border-[2px] border-[#111]/25 bg-white px-3 py-2 text-sm focus:border-[#111] focus:outline-none"
-                    />
-                  )}
-                </div>
-
                 {/* Clear amount and fee breakdown */}
                 <div className="space-y-2 rounded-[16px] border-[2px] border-[#111]/15 bg-[#FFF6E5] p-4">
                   <div className="flex items-center justify-between text-sm">
@@ -620,18 +640,9 @@ export function DropGiftModal({
                     <span className="font-semibold tabular-nums">{formatNaira(baseKobo)}</span>
                   </div>
                   <div className="flex items-center justify-between text-sm text-[#111]/75">
-                    <span>{`Platform & payment fee (${platformFeePercent}%)`}</span>
+                    <span>{`Platform fee (${platformFeePercent}%)`}</span>
                     <span className="tabular-nums">{formatNaira(feeKobo)}</span>
                   </div>
-                  <label className="flex cursor-pointer items-center justify-between border-t border-[#111]/10 pt-2 text-xs font-medium">
-                    <span>Cover fee so receiver gets 100%</span>
-                    <input
-                      type="checkbox"
-                      checked={coverFee}
-                      onChange={(e) => setCoverFee(e.target.checked)}
-                      className="h-4 w-4 accent-[#FF6B35]"
-                    />
-                  </label>
                   <div className="flex items-center justify-between border-t border-[#111]/15 pt-2 text-base font-bold">
                     <span>Total to pay</span>
                     <span className="tabular-nums">{formatNaira(totalChargeKobo)}</span>

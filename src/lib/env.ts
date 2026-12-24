@@ -213,7 +213,11 @@ export function getGiftInitWindowSec(): number {
 }
 
 export function getPayoutHoldHours(): number {
-  const raw = Number(process.env.PAYOUT_HOLD_HOURS ?? "48");
+  const raw = Number(
+    process.env.PAYOUT_BANK_CHANGE_HOLD_HOURS ??
+      process.env.PAYOUT_HOLD_HOURS ??
+      "48"
+  );
   return Number.isFinite(raw) && raw >= 0 ? raw : 48;
 }
 
@@ -225,6 +229,15 @@ export function getNewAccountHoldDays(): number {
 export function getDailyPayoutCapKobo(): number {
   const raw = Number(process.env.DAILY_PAYOUT_CAP_KOBO ?? "50000000");
   return Number.isFinite(raw) && raw > 0 ? raw : 50000000; // ₦500,000 default
+}
+
+export function getMinPayoutNaira(): number {
+  const raw = Number(process.env.MIN_PAYOUT_NAIRA ?? "500");
+  return Number.isFinite(raw) && raw >= 100 ? Math.floor(raw) : 500;
+}
+
+export function getMinPayoutKobo(): number {
+  return getMinPayoutNaira() * 100;
 }
 
 export function getRecentAuthMaxAgeMs(): number {

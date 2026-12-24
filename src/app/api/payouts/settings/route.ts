@@ -166,7 +166,10 @@ export async function POST(req: NextRequest) {
   const isBankChange =
     Boolean(existingUser?.account_number) &&
     existingUser?.account_number !== accountNumber;
-  const cooldownUntil = new Date(Date.now() + holdHours * 3600 * 1000).toISOString();
+  const cooldownUntil =
+    holdHours > 0
+      ? new Date(Date.now() + holdHours * 3600 * 1000).toISOString()
+      : null;
 
   await admin.from("users").upsert(
     {

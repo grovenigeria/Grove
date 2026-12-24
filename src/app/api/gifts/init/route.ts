@@ -37,11 +37,8 @@ const initGiftSchema = z
     quantity: z.number().int().min(1).optional(),
     giverName: z.string().max(40).optional(),
     isAnonymous: z.boolean().default(false),
-    showOnLeaderboard: z.boolean().default(false),
-    leaderboardName: z.string().max(30).optional(),
     message: z.string().max(180).optional(),
     giverEmail: z.string().email().optional().or(z.literal("")),
-    coverFee: z.boolean().default(false),
     turnstileToken: z.string().max(2048).optional(),
   })
   .strict();
@@ -120,11 +117,8 @@ export async function POST(req: NextRequest) {
     quantity: requestedQty,
     giverName,
     isAnonymous,
-    showOnLeaderboard,
-    leaderboardName,
     message,
     giverEmail,
-    coverFee,
     turnstileToken,
   } = parsed.data;
 
@@ -196,24 +190,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let cleanLeaderboardName: string | null = null;
-  if (showOnLeaderboard) {
-    const rawLb = sanitizeUserText(stripUrlsAndScamText(leaderboardName || ""), 30);
-    if (rawLb.length < 2) {
-      return NextResponse.json(
-        { error: "Enter a display name (at least 2 characters) for the leaderboard." },
-        { status: 400 }
-      );
-    }
-    if (containsProfanity(rawLb) || /@/.test(rawLb) || /\d{7,}/.test(rawLb.replace(/\s+/g, ""))) {
-      return NextResponse.json(
-        { error: "Leaderboard names cannot contain emails, phone numbers, or profanity." },
-        { status: 400 }
-      );
-    }
-    cleanLeaderboardName = rawLb;
-  }
-
   const admin = createAdminClient();
   if (!admin) {
     return NextResponse.json(
@@ -268,7 +244,7 @@ export async function POST(req: NextRequest) {
 
   const feePercent = getPlatformFeePercent();
   const feeKobo = Math.round((amountKobo * feePercent) / 100);
-  const chargeKobo = coverFee ? amountKobo + feeKobo : amountKobo;
+  const chargeKobo = amountKobo + feeKobo;
 
   const paymentRef = `grv_${Date.now()}_${randomBytes(6).toString("hex")}`;
   const customerEmail = giverEmail?.trim() || getVelvPayFallbackEmail();
@@ -280,8 +256,8 @@ export async function POST(req: NextRequest) {
       tier_id: resolvedTierId,
       giver_name: cleanName,
       is_anonymous: isAnonymous,
-      show_on_leaderboard: Boolean(showOnLeaderboard && cleanLeaderboardName),
-      leaderboard_name: cleanLeaderboardName,
+      show_on_leaderboard: false,
+      leaderboard_name: null,
       message: cleanMessage,
       amount_kobo: amountKobo,
       unit_amount_kobo: unitAmountKobo,
@@ -289,7 +265,7 @@ export async function POST(req: NextRequest) {
       currency: "NGN",
       fee_kobo: feeKobo,
       charge_kobo: chargeKobo,
-      cover_fee: coverFee,
+      cover_fee: true,
       ornament_type: ornamentType,
       payment_ref: paymentRef,
       status: "pending",
@@ -361,6 +337,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         mode: "virtual_account",
         reference: paymentRef,
+        baseKobo: amountKobo,
+        feeKobo,
         amountKobo: chargeKobo,
         accountNumber: va.accountNumber,
         bankName: va.bank,
@@ -382,7 +360,6 @@ export async function POST(req: NextRequest) {
         giver_name: cleanName,
         quantity,
         unit_amount_kobo: unitAmountKobo,
-        cover_fee: coverFee,
       },
     });
 

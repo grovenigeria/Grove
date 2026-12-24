@@ -29,6 +29,7 @@ interface ExtendedOwnerPayload extends OwnerTreePayload {
     availableBalanceKobo: number;
     totalBoxes: number;
     giftCount: number;
+    minPayoutKobo?: number;
   };
 }
 
@@ -375,6 +376,7 @@ export function OwnerPanel({
     totalBoxes: data.totalBoxes,
     giftCount: data.gifts.length,
   };
+  const minPayoutKobo = data.summary?.minPayoutKobo ?? 50000;
   const stats = {
     ...rawStats,
     total_raised_kobo: rawStats.totalRaisedKobo ?? 0,
@@ -446,7 +448,7 @@ export function OwnerPanel({
               How is this calculated?
             </summary>
             <p className="mt-1 leading-snug">
-              Total gift gross minus platform fees (unless covered by the giver) and any pending or paid payouts.
+              Full box value of confirmed gifts minus any pending or paid payouts. The platform fee is paid by the giver at checkout.
             </p>
           </details>
         </div>
@@ -590,7 +592,7 @@ export function OwnerPanel({
               disabled={
                 payoutLoading ||
                 !savedBankVerified ||
-                stats.available_balance_kobo < 100000
+                stats.available_balance_kobo < minPayoutKobo
               }
               className="nb-btn min-h-[44px] w-full bg-[#FF6B35] px-5 text-xs font-bold text-[#111] disabled:opacity-50 sm:w-auto"
             >
@@ -599,6 +601,11 @@ export function OwnerPanel({
                 : `Request Payout (${formatNaira(stats.available_balance_kobo)})`}
             </button>
           </div>
+          {stats.available_balance_kobo < minPayoutKobo && (
+            <p className="text-xs font-medium text-[#111]/65 sm:col-span-2">
+              Minimum payout is {formatNaira(minPayoutKobo)}.
+            </p>
+          )}
           {!savedBankVerified && (
             <p className="text-xs font-medium text-[#111]/65 sm:col-span-2">
               Verify and save your bank account before requesting a payout.
@@ -642,9 +649,10 @@ export function OwnerPanel({
         ) : (
           <div className="space-y-2">
             {gifts.map((g) => {
-              const gross = Number(g.amount_kobo || 0);
-              const fee = g.cover_fee ? 0 : Number(g.fee_kobo || 0);
-              const net = Math.max(0, gross - fee);
+              const boxValue = Number(g.amount_kobo || 0);
+              const fee = Number(g.fee_kobo || 0);
+              const paid = Number(g.charge_kobo || boxValue + fee);
+              const youReceive = boxValue;
               return (
                 <div
                   key={g.id}
@@ -659,16 +667,15 @@ export function OwnerPanel({
                         x{g.quantity || 1}
                       </span>
                       <span className="rounded-full border-[1.5px] border-[#111] bg-[#7BD389] px-2 py-0.5 font-body tabular-nums text-[11px] font-bold">
-                        {formatNaira(net)} net
+                        You receive {formatNaira(youReceive)}
                       </span>
                       <span className="text-[10px] font-bold uppercase text-[#111]/65">
                         {g.status}
                       </span>
                     </div>
                     <p className="mt-0.5 font-body tabular-nums text-[11px] font-semibold text-[#111]/65">
-                      Gross {formatNaira(gross)} · Fee{" "}
-                      {g.cover_fee ? "₦0 (covered by giver)" : formatNaira(fee)} · Net{" "}
-                      {formatNaira(net)}
+                      Paid {formatNaira(paid)} · Box value {formatNaira(boxValue)} · Fee{" "}
+                      {formatNaira(fee)} · You receive {formatNaira(youReceive)}
                     </p>
                     {g.message && (
                       <p className="mt-0.5 truncate text-xs text-[#111]/80">
@@ -699,9 +706,9 @@ export function OwnerPanel({
               Payout Requests
             </h3>
             <p className="font-body tabular-nums text-[11px] font-semibold text-[#111]/65">
-              Gross {formatNaira(stats.total_raised_kobo)} · Fees{" "}
-              {formatNaira(stats.total_fees_kobo)} · Net{" "}
-              {formatNaira(Math.max(0, stats.total_raised_kobo - stats.total_fees_kobo))}
+              Box value {formatNaira(stats.total_raised_kobo)} · Fees (paid by givers){" "}
+              {formatNaira(stats.total_fees_kobo)} · You receive{" "}
+              {formatNaira(stats.total_raised_kobo)}
             </p>
           </div>
           <div className="space-y-2">
