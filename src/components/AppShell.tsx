@@ -67,11 +67,19 @@ export function AppShell({
       }
     };
     syncLocation();
+    const onCustomTab = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail;
+      if (next === "share" || next === "payouts" || next === "settings" || next === "tree") {
+        setActiveTab(next);
+      }
+    };
     window.addEventListener("hashchange", syncLocation);
     window.addEventListener("popstate", syncLocation);
+    window.addEventListener("grove:dashboard-tab", onCustomTab);
     return () => {
       window.removeEventListener("hashchange", syncLocation);
       window.removeEventListener("popstate", syncLocation);
+      window.removeEventListener("grove:dashboard-tab", onCustomTab);
     };
   }, [pathname]);
 
@@ -156,6 +164,19 @@ export function AppShell({
     { label: "Settings", href: "/dashboard?tab=settings", tab: "settings", kind: "link" as const, icon: "settings" as const },
   ];
 
+  function handleNavClick(
+    e: React.MouseEvent<HTMLAnchorElement>,
+    item: (typeof navItems)[number]
+  ) {
+    setActiveTab(item.tab);
+    if (pathname === "/dashboard" && item.href.startsWith("/dashboard?tab=")) {
+      e.preventDefault();
+      window.history.replaceState(null, "", item.href);
+      window.dispatchEvent(
+        new CustomEvent("grove:dashboard-tab", { detail: item.tab })
+      );
+    }
+  }
   function isTabActive(item: (typeof navItems)[number]) {
     if (pathname === "/dashboard") {
       return activeTab === item.tab;
@@ -231,7 +252,7 @@ export function AppShell({
                     key={item.label}
                     href={item.href}
                     scroll={false}
-                    onClick={() => setActiveTab(item.tab)}
+                    onClick={(e) => handleNavClick(e, item)}
                     className={`rounded-full px-3.5 py-1.5 text-sm font-bold transition-colors ${
                       isTabActive(item)
                         ? "border border-[#12372A]/20 bg-[#7BD389]/85 text-[#111]"
@@ -325,7 +346,7 @@ export function AppShell({
               key={item.label}
               href={item.href}
               scroll={false}
-              onClick={() => setActiveTab(item.tab)}
+              onClick={(e) => handleNavClick(e, item)}
               aria-current={active ? "page" : undefined}
               className={`${baseClasses} ${
                 active

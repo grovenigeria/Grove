@@ -149,27 +149,40 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
 
   useEffect(() => {
     const syncFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const qTab = params.get("tab");
       const hash = window.location.hash.replace("#", "");
-      if (urlTab === "tree" || urlTab === "share" || urlTab === "payouts" || urlTab === "settings") {
-        setActiveTab(urlTab);
+      if (qTab === "tree" || qTab === "share" || qTab === "payouts" || qTab === "settings") {
+        setActiveTab(qTab);
       } else if (hash === "share" || hash === "payouts" || hash === "settings") {
         setActiveTab(hash);
+      } else if (urlTab === "tree" || urlTab === "share" || urlTab === "payouts" || urlTab === "settings") {
+        setActiveTab(urlTab);
       } else {
         setActiveTab("tree");
+      }
+    };
+    const onCustomTab = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail;
+      if (next === "tree" || next === "share" || next === "payouts" || next === "settings") {
+        setActiveTab(next);
       }
     };
     syncFromUrl();
     window.addEventListener("popstate", syncFromUrl);
     window.addEventListener("hashchange", syncFromUrl);
+    window.addEventListener("grove:dashboard-tab", onCustomTab);
     return () => {
       window.removeEventListener("popstate", syncFromUrl);
       window.removeEventListener("hashchange", syncFromUrl);
+      window.removeEventListener("grove:dashboard-tab", onCustomTab);
     };
   }, [urlTab]);
 
   function selectTab(tab: DashboardTab) {
     setActiveTab(tab);
-    router.replace(`/dashboard?tab=${tab}`, { scroll: false });
+    window.history.replaceState(null, "", `/dashboard?tab=${tab}`);
+    window.dispatchEvent(new CustomEvent("grove:dashboard-tab", { detail: tab }));
   }
 
   const handleDataSync = useCallback(
