@@ -293,7 +293,9 @@ export function AdminShell({
         });
         const json = await res.json().catch(() => null);
         if (res.ok) {
-          await refresh();
+          if (payload.action !== "reveal_payout_bank") {
+            await refresh();
+          }
           return json ?? { ok: true };
         }
         return {

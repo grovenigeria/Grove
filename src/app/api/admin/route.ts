@@ -5,7 +5,7 @@ import { getVerifiedAdmin } from "@/lib/admin-auth";
 import { isSecuritySoftMode } from "@/lib/env";
 import { sendPayoutPaidEmail, sendPayoutRejectedEmail } from "@/lib/email";
 import { verifySameOrigin } from "@/lib/csrf";
-import { logAuditEvent } from "@/lib/logger";
+import { logAuditEvent, logStructured } from "@/lib/logger";
 import { resolveReconciliationIssuesForGift } from "@/lib/reconciliation";
 
 type AdminContext = {
@@ -233,6 +233,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const startedAt = Date.now();
   if (!verifySameOrigin(req)) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
@@ -275,20 +276,25 @@ export async function PATCH(req: NextRequest) {
   const body = parsed.data;
 
   if (body.action === "reveal_payout_bank") {
-    const { data: payout } = await admin
-      .from("payouts")
-      .select("id, bank_name, account_number, account_name")
-      .eq("id", body.payoutId)
-      .maybeSingle();
+    const [{ data: payout }] = await Promise.all([
+      admin
+        .from("payouts")
+        .select("id, bank_name, account_number, account_name")
+        .eq("id", body.payoutId)
+        .maybeSingle(),
+      logAuditEvent({
+        actorId: ctx.userId,
+        actorEmail: ctx.email,
+        actorRole: ctx.role,
+        action: "payout_bank_revealed",
+        targetType: "payout",
+        targetId: body.payoutId,
+        ip: ctx.ip,
+      }),
+    ]);
 
-    await logAuditEvent({
-      actorId: ctx.userId,
-      actorEmail: ctx.email,
-      actorRole: ctx.role,
-      action: "payout_bank_revealed",
-      targetType: "payout",
-      targetId: body.payoutId,
-      ip: ctx.ip,
+    logStructured("info", "admin.reveal_payout_bank", {
+      durationMs: Date.now() - startedAt,
     });
 
     return NextResponse.json({ payout });

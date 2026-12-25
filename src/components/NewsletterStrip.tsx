@@ -12,6 +12,8 @@ export function NewsletterStrip() {
 
   const [email, setEmail] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
   const [focused, setFocused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
@@ -63,6 +65,12 @@ export function NewsletterStrip() {
       return;
     }
 
+    if (turnstileEnabled && !turnstileToken) {
+      setErrorMsg("Please complete the security check and try again.");
+      setShakeKey((k) => k + 1);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await fetch("/api/newsletter", {
@@ -75,7 +83,11 @@ export function NewsletterStrip() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg(json.error || "Could not subscribe right now.");
+        setErrorMsg(
+          json.error || "Security check failed. Please try again."
+        );
+        setTurnstileToken("");
+        setTurnstileResetKey((k) => k + 1);
         setShakeKey((k) => k + 1);
         return;
       }
@@ -93,6 +105,8 @@ export function NewsletterStrip() {
       }
     } catch {
       setErrorMsg("Network error. Please try again.");
+      setTurnstileToken("");
+      setTurnstileResetKey((k) => k + 1);
       setShakeKey((k) => k + 1);
     } finally {
       setSubmitting(false);
@@ -359,7 +373,7 @@ export function NewsletterStrip() {
                     />
                     <button
                       type="submit"
-                      disabled={submitting}
+                      disabled={submitting || (turnstileEnabled && !turnstileToken)}
                       className="inline-flex h-[52px] w-full shrink-0 items-center justify-center gap-2 rounded-[14px] border-[2px] border-[#111] bg-[#12372A] px-7 font-body text-base font-bold text-[#FFF6E5] shadow-[3px_3px_0_#111] transition-transform active:translate-y-0.5 disabled:opacity-60 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[#12372A] focus-visible:outline-offset-2 md:w-auto"
                     >
                       {submitting && (
@@ -372,7 +386,11 @@ export function NewsletterStrip() {
                     </button>
                   </div>
 
-                  <TurnstileWidget onVerify={setTurnstileToken} size="invisible" />
+                  <TurnstileWidget
+                    onVerify={setTurnstileToken}
+                    size="flexible"
+                    resetKey={turnstileResetKey}
+                  />
 
                   <div aria-live="polite" className="min-h-[18px]">
                     {errorMsg && (

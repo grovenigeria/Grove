@@ -39,11 +39,26 @@ export default function AdminPayoutsPage() {
     return data.payouts.filter((p) => p.status === statusFilter);
   }, [data, statusFilter]);
 
+  const [revealingId, setRevealingId] = useState<string | null>(null);
+
   async function revealBank(payoutId: string) {
-    const res = await runAction({ action: "reveal_payout_bank", payoutId });
-    const p = res?.payout as { account_number?: string } | undefined;
-    if (p?.account_number) {
-      setRevealed((prev) => ({ ...prev, [payoutId]: p.account_number! }));
+    setRevealingId(payoutId);
+    try {
+      const res = await runAction({ action: "reveal_payout_bank", payoutId });
+      const p = res?.payout as { account_number?: string } | undefined;
+      if (p?.account_number) {
+        setRevealed((prev) => ({ ...prev, [payoutId]: p.account_number! }));
+      } else if (res && "ok" in res && res.ok === false) {
+        const errObj = res as { error?: string; requiresReauth?: boolean };
+        showToast(
+          errObj.requiresReauth
+            ? "Please sign in again to continue."
+            : errObj.error || "Could not reveal account number.",
+          "error"
+        );
+      }
+    } finally {
+      setRevealingId((curr) => (curr === payoutId ? null : curr));
     }
   }
 
@@ -191,9 +206,10 @@ export default function AdminPayoutsPage() {
                       type="button"
                       size="sm"
                       variant="outline"
+                      disabled={revealingId === p.id}
                       onClick={() => void revealBank(p.id)}
                     >
-                      Reveal account
+                      {revealingId === p.id ? "Revealing…" : "Reveal account"}
                     </Button>
                   )}
 
