@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toPng } from "html-to-image";
+import { CheckCircle2, Copy, Download, Eye, EyeOff, Gift } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import type { OwnerTreePayload } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
 import { getGiftOwnerReceivesKobo, getGiftPaidKobo } from "@/lib/owner-balance";
@@ -13,17 +15,12 @@ import {
   type BankVerificationState,
 } from "@/lib/bank-resolver";
 import { findNigerianBank } from "@/lib/nigerian-banks";
+import { createClient } from "@/lib/supabase/client";
 import { BankSelect } from "./ui/bank-select";
 import { useToast } from "./ToastProvider";
 import { LoadErrorCard, OwnerPanelSkeleton } from "./ui/skeletons";
 
-interface OwnerPanelProps {
-  slug: string;
-  treeContainerRef: React.RefObject<HTMLDivElement | null>;
-  onVisibilityChanged: () => void;
-}
-
-interface ExtendedOwnerPayload extends OwnerTreePayload {
+export interface ExtendedOwnerPayload extends OwnerTreePayload {
   summary?: {
     totalRaisedKobo: number;
     totalFeesKobo: number;
@@ -34,13 +31,51 @@ interface ExtendedOwnerPayload extends OwnerTreePayload {
   };
 }
 
+export interface OwnerBankSummary {
+  verified: boolean;
+  bankName: string;
+  last4: string;
+  accountName: string;
+}
+
+interface OwnerPanelProps {
+  slug: string;
+  treeContainerRef: React.RefObject<HTMLDivElement | null>;
+  onVisibilityChanged: () => void;
+  activeTab?: "all" | "tree" | "share" | "payouts" | "settings";
+  hideTopStats?: boolean;
+  hideShareActions?: boolean;
+  onDataSync?: (
+    payload: ExtendedOwnerPayload,
+    bank: OwnerBankSummary,
+    newGiftIds: string[]
+  ) => void;
+  onCopyLink?: () => void;
+}
+
+const PRIMARY_CARD =
+  "rounded-[14px] border-[1.5px] border-[#111] bg-white shadow-[3px_3px_0_#111]";
+const SECONDARY_SURFACE =
+  "rounded-[14px] border border-[#111]/20 bg-[#FFF6E5]/65";
+const BTN_BASE =
+  "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[14px] font-body font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12372A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFF6E5] disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
+const BTN_PRIMARY = `${BTN_BASE} border-[1.5px] border-[#111] bg-[#FF6B35] text-[#111] shadow-[3px_3px_0_#111] hover:bg-[#ff7b4d] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
+const BTN_FOREST = `${BTN_BASE} border-[1.5px] border-[#111] bg-[#12372A] text-[#FFF6E5] shadow-[3px_3px_0_#111] hover:bg-[#174636] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
+const BTN_SECONDARY = `${BTN_BASE} border border-[#111]/25 bg-white text-[#111] hover:bg-[#FAF6EE] active:translate-y-[1px]`;
+
 export function OwnerPanel({
   slug,
   treeContainerRef,
   onVisibilityChanged,
+  activeTab = "all",
+  hideTopStats = false,
+  hideShareActions = false,
+  onDataSync,
+  onCopyLink,
 }: OwnerPanelProps) {
   const router = useRouter();
   const { showToast } = useToast();
+  const reducedMotion = useReducedMotion();
   const [data, setData] = useState<ExtendedOwnerPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -49,6 +84,7 @@ export function OwnerPanel({
   const [payoutLoading, setPayoutLoading] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [highlightedGiftIds, setHighlightedGiftIds] = useState<Set<string>>(new Set());
 
   // Edit title state
   const [editTitle, setEditTitle] = useState("");
@@ -60,49 +96,130 @@ export function OwnerPanel({
     verifiedName: null,
     confirmed: false,
   });
+  const [savedBankName, setSavedBankName] = useState<string>("");
   const [savedBankVerified, setSavedBankVerified] = useState(false);
+  const [savedAccountLast4, setSavedAccountLast4] = useState("");
+  const [savedAccountName, setSavedAccountName] = useState("");
+  const [editingBank, setEditingBank] = useState(false);
   const [savingBank, setSavingBank] = useState(false);
   const [bankError, setBankError] = useState<string | null>(null);
   const [resolvingBank, setResolvingBank] = useState(false);
 
-  const fetchOwnerData = useCallback(async () => {
-    setLoading(true);
-    setLoadError(false);
-    try {
-      const [ownerRes, bankRes] = await Promise.all([
-        fetch(`/api/trees/${slug}/owner`, { cache: "no-store" }),
-        fetch("/api/payouts/settings", { cache: "no-store" }),
-      ]);
-      if (!ownerRes.ok) {
-        setLoadError(true);
-        return;
+  const knownConfirmedGiftIdsRef = useRef<Set<string> | null>(null);
+
+  const fetchOwnerData = useCallback(
+    async (options?: { silent?: boolean; notifyNewGift?: boolean }) => {
+      if (!options?.silent) {
+        setLoading(true);
       }
-      const json: ExtendedOwnerPayload = await ownerRes.json();
-      setData(json);
-      setEditTitle(json.tree.title);
-      if (bankRes.ok) {
-        const b = await bankRes.json();
-        const s = b.settings ?? b.bank ?? null;
-        if (s) {
-          const verified =
-            typeof b.bankVerified === "boolean"
-              ? b.bankVerified
-              : isSavedAccountVerified(s);
-          setSavedBankVerified(verified);
-          setBankState({
-            bankCode: s.bank_code || "",
-            accountNumber: s.account_number || "",
-            verifiedName: verified ? s.account_name : null,
-            confirmed: verified,
-          });
+      setLoadError(false);
+      try {
+        const [ownerRes, bankRes] = await Promise.all([
+          fetch(`/api/trees/${slug}/owner`, { cache: "no-store" }),
+          fetch("/api/payouts/settings", { cache: "no-store" }),
+        ]);
+        if (!ownerRes.ok) {
+          if (!options?.silent) setLoadError(true);
+          return;
         }
+        const json: ExtendedOwnerPayload = await ownerRes.json();
+
+        // Detect newly confirmed gifts after initial load
+        const currentConfirmedIds = new Set(
+          json.gifts.filter((g) => g.status === "confirmed").map((g) => g.id)
+        );
+        const newlyAdded: string[] = [];
+        if (knownConfirmedGiftIdsRef.current && options?.notifyNewGift) {
+          for (const id of currentConfirmedIds) {
+            if (!knownConfirmedGiftIdsRef.current.has(id)) {
+              newlyAdded.push(id);
+            }
+          }
+          if (newlyAdded.length > 0) {
+            showToast("New gift received", "success");
+            setHighlightedGiftIds((prev) => {
+              const next = new Set(prev);
+              for (const id of newlyAdded) next.add(id);
+              return next;
+            });
+            setTimeout(() => {
+              setHighlightedGiftIds((prev) => {
+                const next = new Set(prev);
+                for (const id of newlyAdded) next.delete(id);
+                return next;
+              });
+            }, 4000);
+          }
+        }
+        knownConfirmedGiftIdsRef.current = currentConfirmedIds;
+
+        let nextBankSummary: OwnerBankSummary = {
+          verified: savedBankVerified,
+          bankName: savedBankName,
+          last4: savedAccountLast4,
+          accountName: savedAccountName,
+        };
+
+        if (bankRes.ok) {
+          const b = await bankRes.json();
+          const s = b.settings ?? b.bank ?? null;
+          if (s) {
+            const verified =
+              typeof b.bankVerified === "boolean"
+                ? b.bankVerified
+                : isSavedAccountVerified(s);
+            const resolvedBankName =
+              s.bank_name ||
+              findNigerianBank(s.bank_code || "")?.name ||
+              s.bank_code ||
+              "";
+            const last4 = String(s.account_number || "").slice(-4);
+            const acctName = String(s.account_name || "");
+
+            setSavedBankVerified(verified);
+            setSavedBankName(resolvedBankName);
+            setSavedAccountLast4(last4);
+            setSavedAccountName(acctName);
+
+            nextBankSummary = {
+              verified,
+              bankName: resolvedBankName,
+              last4,
+              accountName: acctName,
+            };
+
+            setBankState((prev) =>
+              prev.bankCode || prev.accountNumber
+                ? prev
+                : {
+                    bankCode: s.bank_code || "",
+                    accountNumber: s.account_number || "",
+                    verifiedName: verified ? s.account_name : null,
+                    confirmed: verified,
+                  }
+            );
+          }
+        }
+
+        setData(json);
+        setEditTitle((prev) => prev || json.tree.title);
+        onDataSync?.(json, nextBankSummary, newlyAdded);
+      } catch {
+        if (!options?.silent) setLoadError(true);
+      } finally {
+        if (!options?.silent) setLoading(false);
       }
-    } catch {
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [slug]);
+    },
+    [
+      onDataSync,
+      savedAccountLast4,
+      savedAccountName,
+      savedBankName,
+      savedBankVerified,
+      showToast,
+      slug,
+    ]
+  );
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -110,11 +227,85 @@ export function OwnerPanel({
     });
   }, [fetchOwnerData]);
 
+  // Live updates via Supabase Realtime for the owner's tree + 20s fallback poll
+  const treeId = data?.tree.id;
+  useEffect(() => {
+    if (!treeId) return;
+    const supabase = createClient();
+    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+
+    function startFallbackPolling() {
+      if (fallbackTimer) return;
+      fallbackTimer = setInterval(() => {
+        void fetchOwnerData({ silent: true, notifyNewGift: true });
+      }, 20_000);
+    }
+
+    function stopFallbackPolling() {
+      if (!fallbackTimer) return;
+      clearInterval(fallbackTimer);
+      fallbackTimer = null;
+    }
+
+    if (!supabase) {
+      startFallbackPolling();
+      return () => stopFallbackPolling();
+    }
+
+    const channel = supabase
+      .channel(`owner-tree-${treeId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "gifts",
+          filter: `tree_id=eq.${treeId}`,
+        },
+        () => {
+          void fetchOwnerData({ silent: true, notifyNewGift: true });
+          onVisibilityChanged();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "payouts",
+          filter: `tree_id=eq.${treeId}`,
+        },
+        () => {
+          void fetchOwnerData({ silent: true });
+        }
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          stopFallbackPolling();
+        } else if (
+          status === "CHANNEL_ERROR" ||
+          status === "TIMED_OUT" ||
+          status === "CLOSED"
+        ) {
+          startFallbackPolling();
+        }
+      });
+
+    return () => {
+      stopFallbackPolling();
+      void supabase.removeChannel(channel);
+    };
+  }, [fetchOwnerData, onVisibilityChanged, treeId]);
+
   async function handleCopyLink() {
+    if (onCopyLink) {
+      onCopyLink();
+      return;
+    }
     const url = `${window.location.origin}/${slug}`;
     await navigator.clipboard.writeText(url);
     setCopied(true);
-    showToast("Share link copied!", "success");
+    showToast("Link copied!", "success");
     setTimeout(() => setCopied(false), 2000);
   }
 
@@ -146,7 +337,7 @@ export function OwnerPanel({
     });
     if (res.ok) {
       showToast(currentlyHidden ? "Ornament visible again." : "Ornament hidden.", "info");
-      await fetchOwnerData();
+      await fetchOwnerData({ silent: true });
       onVisibilityChanged();
     }
   }
@@ -164,7 +355,7 @@ export function OwnerPanel({
         next ? "Gift amounts are now public." : "Gift amounts are now private.",
         "info"
       );
-      await fetchOwnerData();
+      await fetchOwnerData({ silent: true });
       onVisibilityChanged();
     }
   }
@@ -184,7 +375,7 @@ export function OwnerPanel({
           : "Wishes hidden from share cards.",
         "info"
       );
-      await fetchOwnerData();
+      await fetchOwnerData({ silent: true });
       onVisibilityChanged();
     }
   }
@@ -204,7 +395,7 @@ export function OwnerPanel({
           : "Your tree is hidden from the Top Trees board.",
         "info"
       );
-      await fetchOwnerData();
+      await fetchOwnerData({ silent: true });
       onVisibilityChanged();
     }
   }
@@ -221,7 +412,7 @@ export function OwnerPanel({
 
       if (tRes.ok) {
         showToast("Tree title updated.", "success");
-        await fetchOwnerData();
+        await fetchOwnerData({ silent: true });
         onVisibilityChanged();
       } else {
         showToast("Could not save title.", "error");
@@ -299,6 +490,10 @@ export function OwnerPanel({
       const json = await res.json();
       if (res.ok) {
         setSavedBankVerified(true);
+        setSavedBankName(bank?.name ?? bankState.bankCode);
+        setSavedAccountLast4(bankState.accountNumber.slice(-4));
+        setSavedAccountName(String(json.accountName || bankState.verifiedName || ""));
+        setEditingBank(false);
         if (json.accountName) {
           setBankState((prev) => ({
             ...prev,
@@ -307,6 +502,7 @@ export function OwnerPanel({
           }));
         }
         showToast("Verified payout bank details saved.", "success");
+        await fetchOwnerData({ silent: true });
       } else {
         const msg = json.error || "Could not save bank details.";
         setBankError(msg);
@@ -335,7 +531,7 @@ export function OwnerPanel({
         showToast(json.error || "Could not request payout.", "error");
       } else {
         showToast("Payout requested! Our team will process it shortly.", "success");
-        await fetchOwnerData();
+        await fetchOwnerData({ silent: true });
       }
     } finally {
       setPayoutLoading(false);
@@ -390,393 +586,587 @@ export function OwnerPanel({
   };
   const { gifts, payouts, tree } = data;
 
+  const confirmedGifts = gifts.filter((g) => g.status === "confirmed");
+  const totalOwnerReceivesKobo = confirmedGifts.reduce(
+    (sum, g) => sum + getGiftOwnerReceivesKobo(g),
+    0
+  );
+  const totalGiverPaidKobo = confirmedGifts.reduce(
+    (sum, g) => sum + getGiftPaidKobo(g),
+    0
+  );
+
+  const showTreeSection = activeTab === "all" || activeTab === "tree";
+  const showPayoutsSection = activeTab === "all" || activeTab === "payouts";
+  const showSettingsSection = activeTab === "all" || activeTab === "settings";
+
+  if (activeTab === "share") {
+    return null;
+  }
+
   return (
-    <section
-      aria-label="Tree owner controls"
-      className="nb-card space-y-6 rounded-[20px] bg-white p-4 text-[#111] sm:p-6"
-    >
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div>
-          <span className="inline-block rounded-full border-[2px] border-[#111] bg-[#A8D8EA] px-3 py-0.5 text-xs font-bold uppercase">
-            Owner Mode
-          </span>
-          <h2 className="mt-1 font-display text-2xl">Tree Ledger & Controls</h2>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className="nb-btn inline-flex min-h-[44px] items-center justify-center bg-[#FFF6E5] px-3 text-xs font-bold sm:px-4"
-          >
-            {copied ? "Copied!" : "Copy Share Link"}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDownloadSnapshot}
-            disabled={downloading}
-            className="nb-btn inline-flex min-h-[44px] items-center justify-center bg-[#7BD389] px-3 text-xs font-bold sm:px-4"
-          >
-            {downloading ? "Exporting..." : "Download Snapshot"}
-          </button>
-
-          <button
-            type="button"
-            onClick={fetchOwnerData}
-            className="nb-btn col-span-2 inline-flex min-h-[44px] items-center justify-center bg-white px-4 text-xs font-bold sm:col-span-1"
-          >
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      {/* Stats Grid */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="min-w-0 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-3.5 sm:p-4">
-          <p className="text-[11px] font-bold uppercase text-[#111]/70">Boxes received</p>
-          <p className="mt-1 font-body tabular-nums text-xl font-extrabold sm:text-2xl">
-            {stats.total_boxes.toLocaleString()}
-          </p>
-        </div>
-        <div className="min-w-0 rounded-[16px] border-[2px] border-[#111] bg-[#7BD389] p-3.5 sm:p-4">
-          <p className="text-[11px] font-bold uppercase text-[#111]/80">Balance</p>
-          <p className="mt-1 font-body tabular-nums text-xl font-extrabold sm:text-2xl">
-            {formatNaira(stats.available_balance_kobo)}
-          </p>
-          <details className="mt-1.5 text-[11px] font-medium text-[#111]/85">
-            <summary className="cursor-pointer font-bold underline decoration-dotted">
-              How is this calculated?
-            </summary>
-            <p className="mt-1 leading-snug">
-              Sum of what you receive per confirmed gift (amount paid minus platform fee) minus any pending or paid payouts.
-            </p>
-          </details>
-        </div>
-      </div>
-
-      {/* Public Amounts Toggle */}
-      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4">
-        <span className="text-sm font-bold">
-          Show gift amounts publicly on ornaments
-        </span>
-        <input
-          type="checkbox"
-          checked={tree.is_amounts_public}
-          onChange={handleToggleAmountsPublic}
-          className="h-5 w-5 accent-[#12372A]"
-        />
-      </label>
-
-      {/* Include Wishes on Share Cards Toggle (default off) */}
-      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4">
-        <span className="text-sm font-bold">
-          Include wishes on share cards
-        </span>
-        <input
-          type="checkbox"
-          checked={Boolean(tree.include_wishes_on_share)}
-          onChange={handleToggleIncludeWishesOnShare}
-          className="h-5 w-5 accent-[#12372A]"
-        />
-      </label>
-
-      {/* Top Trees Leaderboard Visibility Toggle */}
-      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4">
-        <span>
-          <span className="block text-sm font-bold">
-            Show my tree on the public Top Trees board
-          </span>
-          <span className="block text-xs font-medium text-[#111]/70">
-            Displays your tree title and box count on the Top Trees board (never amounts).
-          </span>
-        </span>
-        <input
-          type="checkbox"
-          checked={tree.show_on_leaderboard ?? true}
-          onChange={handleToggleShowOnLeaderboard}
-          className="h-5 w-5 shrink-0 accent-[#12372A]"
-        />
-      </label>
-
-      {/* Bank / Payout Settings + Request Payout */}
-      <div className="space-y-4 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-xl">Payout Bank Details</h3>
-          <span
-            className={`rounded-full border-[1.5px] border-[#111] px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-              savedBankVerified ? "bg-[#7BD389]" : "bg-[#FFE27A]"
-            }`}
-          >
-            {savedBankVerified ? "Verified" : "Unverified"}
-          </span>
-        </div>
-
-        <form onSubmit={handleSaveBank} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <BankSelect
-            value={bankState.bankCode}
-            onChange={(code) => {
-              setBankError(null);
-              setSavedBankVerified(false);
-              setBankState((prev) => updateBankField(prev, { bankCode: code }));
-            }}
-          />
-
-          <div className="flex gap-2">
-            <input
-              type="text"
-              inputMode="numeric"
-              pattern="\d{10}"
-              maxLength={10}
-              value={bankState.accountNumber}
-              onChange={(e) => {
-                setBankError(null);
-                setSavedBankVerified(false);
-                setBankState((prev) =>
-                  updateBankField(prev, { accountNumber: e.target.value })
-                );
-              }}
-              placeholder="10-digit account number"
-              aria-label="10-digit account number"
-              className="nb-input min-w-0 flex-1 px-3 py-2.5 font-body tabular-nums text-sm font-bold"
-            />
-            <button
-              type="button"
-              onClick={handleResolveAccount}
-              disabled={resolvingBank || !/^\d{10}$/.test(bankState.accountNumber)}
-              className="shrink-0 rounded-[14px] border-[2px] border-[#111] bg-white px-3.5 text-xs font-bold disabled:opacity-50"
-            >
-              {resolvingBank ? "Checking..." : "Verify"}
-            </button>
+    <section aria-label="Tree owner controls" className="space-y-6 text-[#111]">
+      {!hideShareActions && (
+        <div className={`${PRIMARY_CARD} flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between`}>
+          <div>
+            <span className="inline-block rounded-full border border-[#111]/25 bg-[#FFF6E5] px-3 py-0.5 text-xs font-bold uppercase text-[#12372A]">
+              Owner Mode
+            </span>
+            <h2 className="mt-1 font-display text-2xl text-[#12372A]">
+              Tree Ledger &amp; Controls
+            </h2>
           </div>
 
-          {bankError && (
-            <div className="rounded-[12px] border-[2px] border-[#111] bg-[#FF6B35]/20 px-3 py-2 text-xs font-bold sm:col-span-2">
-              {bankError}
-            </div>
-          )}
-
-          {bankState.verifiedName && (
-            <div className="space-y-2 rounded-[14px] border-[2px] border-[#111] bg-white p-3 sm:col-span-2">
-              <div className="text-xs font-bold uppercase text-[#111]/60">
-                Resolved Account Name
-              </div>
-              <div className="font-body text-base font-extrabold text-[#12372A]">
-                {bankState.verifiedName}
-              </div>
-              <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-xs font-bold">
-                <input
-                  type="checkbox"
-                  checked={bankState.confirmed}
-                  onChange={(e) =>
-                    setBankState((prev) => ({ ...prev, confirmed: e.target.checked }))
-                  }
-                  className="h-4 w-4 accent-[#12372A]"
-                />
-                <span>This is my account</span>
-              </label>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:flex-wrap">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             <button
-              type="submit"
-              disabled={savingBank || !canSaveVerifiedBank(bankState)}
-              className="nb-btn min-h-[44px] w-full bg-white px-5 text-xs font-bold disabled:opacity-50 sm:w-auto"
+              type="button"
+              onClick={handleCopyLink}
+              className={`${BTN_SECONDARY} px-4 text-xs`}
             >
-              {savingBank ? "Saving..." : "Save Bank Details"}
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{copied ? "Copied!" : "Copy link"}</span>
             </button>
 
             <button
               type="button"
-              onClick={handleRequestPayout}
-              disabled={
-                payoutLoading ||
-                !savedBankVerified ||
-                stats.available_balance_kobo < minPayoutKobo
-              }
-              className="nb-btn min-h-[44px] w-full bg-[#FF6B35] px-5 text-xs font-bold text-[#111] disabled:opacity-50 sm:w-auto"
+              onClick={handleDownloadSnapshot}
+              disabled={downloading}
+              className={`${BTN_PRIMARY} px-4 text-xs`}
             >
-              {payoutLoading
-                ? "Requesting..."
-                : `Request Payout (${formatNaira(stats.available_balance_kobo)})`}
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{downloading ? "Exporting..." : "Download snapshot"}</span>
             </button>
-          </div>
-          {stats.available_balance_kobo < minPayoutKobo && (
-            <p className="text-xs font-medium text-[#111]/65 sm:col-span-2">
-              Minimum payout is {formatNaira(minPayoutKobo)}.
-            </p>
-          )}
-          {!savedBankVerified && (
-            <p className="text-xs font-medium text-[#111]/65 sm:col-span-2">
-              Verify and save your bank account before requesting a payout.
-            </p>
-          )}
-        </form>
-      </div>
-
-      {/* Edit Title */}
-      <form
-        onSubmit={handleSaveTreeDetails}
-        className="space-y-3 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4"
-      >
-        <h3 className="font-display text-xl">Edit Title</h3>
-        <input
-          type="text"
-          required
-          maxLength={60}
-          value={editTitle}
-          onChange={(e) => setEditTitle(e.target.value)}
-          className="nb-input w-full px-3.5 py-2.5 text-sm font-bold"
-        />
-        <button
-          type="submit"
-          disabled={savingSettings}
-          className="nb-btn min-h-[44px] bg-[#7BD389] px-5 text-xs font-bold text-[#111]"
-        >
-          {savingSettings ? "Saving..." : "Save Title"}
-        </button>
-      </form>
-
-      {/* Gifts Table */}
-      <div>
-        <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-[#111]/70">
-          All Gifts ({gifts.length})
-        </h3>
-        {gifts.length === 0 ? (
-          <p className="rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4 text-sm font-medium">
-            No gifts yet. Share your link to start growing!
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {gifts.map((g) => {
-              const boxValue = Number(g.amount_kobo || 0);
-              const fee = Number(g.fee_kobo || 0);
-              const paid = getGiftPaidKobo(g);
-              const youReceive = getGiftOwnerReceivesKobo(g);
-              return (
-                <div
-                  key={g.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] px-3.5 py-2.5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-bold">
-                        {g.is_anonymous ? "Anonymous" : g.giver_name}
-                      </span>
-                      <span className="rounded-full border-[1.5px] border-[#111] bg-white px-2 py-0.5 font-body tabular-nums text-[11px] font-bold">
-                        x{g.quantity || 1}
-                      </span>
-                      <span className="rounded-full border-[1.5px] border-[#111] bg-[#7BD389] px-2 py-0.5 font-body tabular-nums text-[11px] font-bold">
-                        You receive {formatNaira(youReceive)}
-                      </span>
-                      <span className="text-[10px] font-bold uppercase text-[#111]/65">
-                        {g.status}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 font-body tabular-nums text-[11px] font-semibold text-[#111]/65">
-                      Paid {formatNaira(paid)} · Box value {formatNaira(boxValue)} · Fee{" "}
-                      {formatNaira(fee)} · You receive {formatNaira(youReceive)}
-                    </p>
-                    {g.message && (
-                      <p className="mt-0.5 truncate text-xs text-[#111]/80">
-                        &ldquo;{g.message}&rdquo;
-                      </p>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleToggleHide(g.id, g.is_hidden)}
-                    className="rounded-[12px] border-[2px] border-[#111] bg-white px-3 py-1.5 text-xs font-bold"
-                  >
-                    {g.is_hidden ? "Unhide" : "Hide"}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Payout History */}
-      {payouts.length > 0 && (
-        <div>
-          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#111]/70">
-              Payout Requests
-            </h3>
-            <p className="font-body tabular-nums text-[11px] font-semibold text-[#111]/65">
-              Box value {formatNaira(stats.total_raised_kobo)} · Fees (paid by givers){" "}
-              {formatNaira(stats.total_fees_kobo)} · You receive{" "}
-              {formatNaira(stats.total_raised_kobo)}
-            </p>
-          </div>
-          <div className="space-y-2">
-            {payouts.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center justify-between rounded-[14px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-xs font-bold"
-              >
-                <span className="font-body tabular-nums">
-                  {formatNaira(p.amount_kobo)}{" "}
-                  <span className="font-medium text-[#111]/60">(net payout)</span>
-                </span>
-                <span className="rounded-full border-[1.5px] border-[#111] bg-[#E8B4A0] px-2.5 py-0.5 uppercase">
-                  {p.status}
-                </span>
-              </div>
-            ))}
           </div>
         </div>
       )}
 
-      {/* End Tree */}
-      <div className="border-t-[2px] border-[#111]/10 pt-4">
-        {!confirmDelete ? (
-          <button
-            type="button"
-            onClick={() => setConfirmDelete(true)}
-            className="text-xs font-bold text-[#FF6B35] underline"
-          >
-            End this tree
-          </button>
-        ) : stats.available_balance_kobo > 0 ||
-          payouts.some((p) => p.status === "pending") ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-[2px] border-[#111] bg-[#FFE27A] p-3">
-            <span className="text-xs font-bold text-[#111]">
-              Withdraw your balance first before ending this tree.
-            </span>
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(false)}
-              className="text-xs font-bold underline"
-            >
-              Close
-            </button>
+      {/* Stats Grid (only shown on PublicTreeView when not already rendered above) */}
+      {!hideTopStats && showTreeSection && (
+        <div className="grid grid-cols-2 gap-4">
+          <div className={`${PRIMARY_CARD} p-4`}>
+            <p className="text-xs font-bold uppercase text-[#111]/60">Boxes received</p>
+            <p className="mt-1 font-display text-2xl text-[#12372A] tabular-nums">
+              {stats.total_boxes.toLocaleString()}
+            </p>
           </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-3 rounded-[14px] border-[2px] border-[#FF6B35] bg-[#FF6B35]/10 p-3">
-            <span className="text-xs font-bold">
-              New gifts will stop. Your history and payouts are kept.
-            </span>
-            <button
-              type="button"
-              onClick={handleEndTree}
-              className="rounded-[10px] border-[2px] border-[#111] bg-[#FF6B35] px-3 py-1 text-xs font-bold text-[#111]"
-            >
-              Yes, end tree
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(false)}
-              className="text-xs font-bold underline"
-            >
-              Cancel
-            </button>
+          <div className="rounded-[14px] border-[1.5px] border-[#111] bg-[#7BD389] p-4 shadow-[3px_3px_0_#111]">
+            <p className="text-xs font-bold uppercase text-[#111]/75">Balance</p>
+            <p className="mt-1 font-display text-2xl text-[#111] tabular-nums">
+              {formatNaira(stats.available_balance_kobo)}
+            </p>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* Recent Gifts Timeline (My tree tab) */}
+      {showTreeSection && (
+        <div className={`${PRIMARY_CARD} p-5 sm:p-6`}>
+          <div className="flex items-center justify-between gap-2 pb-4 border-b border-[#111]/10">
+            <div>
+              <h2 className="font-display text-2xl text-[#12372A]">Recent gifts</h2>
+              <p className="text-xs text-[#111]/60">
+                Updates live as gifts arrive on your tree
+              </p>
+            </div>
+            <span className="rounded-full border border-[#111]/20 bg-[#FFF6E5] px-3 py-1 text-xs font-bold tabular-nums text-[#12372A]">
+              {gifts.length} {gifts.length === 1 ? "gift" : "gifts"}
+            </span>
+          </div>
+
+          {gifts.length === 0 ? (
+            <div className="py-8 text-center">
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-[14px] border border-[#111]/20 bg-[#FFF6E5] text-[#12372A]">
+                <Gift className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <p className="font-display text-lg text-[#12372A]">No gifts yet</p>
+              <p className="mt-1 text-sm text-[#111]/65">
+                Share your link to get your first box
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleCopyLink()}
+                className={`${BTN_PRIMARY} mt-4 px-5 text-sm`}
+              >
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                <span>{copied ? "Copied!" : "Copy link"}</span>
+              </button>
+            </div>
+          ) : (
+            <ul className="divide-y divide-[#111]/10">
+              {gifts.map((g) => {
+                const paid = getGiftPaidKobo(g);
+                const youReceive = getGiftOwnerReceivesKobo(g);
+                const isNew = highlightedGiftIds.has(g.id);
+                const Wrapper = reducedMotion ? "li" : motion.li;
+                const motionProps = reducedMotion
+                  ? {}
+                  : {
+                      initial: isNew ? { opacity: 0, x: -12 } : false,
+                      animate: { opacity: 1, x: 0 },
+                      transition: { duration: 0.22 },
+                    };
+
+                return (
+                  <Wrapper
+                    key={g.id}
+                    {...motionProps}
+                    className={`flex flex-col gap-3 py-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${
+                      isNew ? "bg-[#ECF8EF]/70 -mx-2 px-2 rounded-[10px]" : ""
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-bold text-[#111]">
+                          {g.is_anonymous ? "Anonymous" : g.giver_name}
+                        </span>
+                        <span className="rounded-full border border-[#111]/20 bg-[#FFF6E5] px-2.5 py-0.5 font-body tabular-nums text-[11px] font-bold text-[#111]">
+                          ×{g.quantity || 1} {g.quantity === 1 ? "box" : "boxes"}
+                        </span>
+                        <span className="text-xs font-bold tabular-nums text-[#12372A]">
+                          You receive {formatNaira(youReceive)}
+                        </span>
+                      </div>
+
+                      <p className="font-body tabular-nums text-xs text-[#111]/55">
+                        Giver paid {formatNaira(paid)} ·{" "}
+                        {new Date(g.created_at).toLocaleDateString()}
+                      </p>
+
+                      {g.message && (
+                        <p className="break-words text-sm text-[#111]/85">
+                          &ldquo;{g.message}&rdquo;
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleHide(g.id, g.is_hidden)}
+                      aria-label={g.is_hidden ? "Unhide gift" : "Hide gift"}
+                      className={`${BTN_SECONDARY} shrink-0 px-3.5 text-xs`}
+                    >
+                      {g.is_hidden ? (
+                        <>
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Unhide</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Hide</span>
+                        </>
+                      )}
+                    </button>
+                  </Wrapper>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Payouts Tab */}
+      {showPayoutsSection && (
+        <div className="space-y-6">
+          {/* Payout Bank Card */}
+          <div className={`${PRIMARY_CARD} space-y-5 p-5 sm:p-6`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-2xl text-[#12372A]">
+                  Payout Bank Account
+                </h2>
+                <p className="text-xs text-[#111]/60">
+                  Your verified Nigerian bank account for receiving payouts
+                </p>
+              </div>
+              {savedBankVerified ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#12372A]/25 bg-[#ECF8EF] px-3 py-1 text-xs font-bold uppercase text-[#125B33]">
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Verified
+                </span>
+              ) : (
+                <span className="rounded-full border border-[#111]/20 bg-[#FFF6E5] px-3 py-1 text-xs font-bold uppercase text-[#111]/75">
+                  Unverified
+                </span>
+              )}
+            </div>
+
+            {savedBankVerified && !editingBank && bankState.accountNumber ? (
+              <div className={`${SECONDARY_SURFACE} flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-sm`}>
+                <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-bold text-[#111]">
+                    {savedBankName ||
+                      findNigerianBank(bankState.bankCode)?.name ||
+                      bankState.bankCode}
+                  </span>
+                  <span className="text-[#111]/35" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-mono text-xs font-bold text-[#111]/80 tabular-nums">
+                    ****{bankState.accountNumber.slice(-4)}
+                  </span>
+                  {bankState.verifiedName && (
+                    <>
+                      <span className="text-[#111]/35" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-semibold text-[#12372A]">
+                        {bankState.verifiedName}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingBank(true)}
+                  className={`${BTN_SECONDARY} px-4 text-xs`}
+                >
+                  Change
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSaveBank} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <BankSelect
+                  value={bankState.bankCode}
+                  onChange={(code) => {
+                    setBankError(null);
+                    setSavedBankVerified(false);
+                    setBankState((prev) => updateBankField(prev, { bankCode: code }));
+                  }}
+                />
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="\d{10}"
+                    maxLength={10}
+                    value={bankState.accountNumber}
+                    onChange={(e) => {
+                      setBankError(null);
+                      setSavedBankVerified(false);
+                      setBankState((prev) =>
+                        updateBankField(prev, { accountNumber: e.target.value })
+                      );
+                    }}
+                    placeholder="10-digit account number"
+                    aria-label="10-digit account number"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-[14px] border border-[#111]/25 bg-white px-3.5 py-2.5 font-body tabular-nums text-sm font-bold text-[#111] focus:border-[#12372A] focus:outline-none focus:ring-2 focus:ring-[#12372A]/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleResolveAccount}
+                    disabled={resolvingBank || !/^\d{10}$/.test(bankState.accountNumber)}
+                    className={`${BTN_SECONDARY} shrink-0 px-4 text-xs`}
+                  >
+                    {resolvingBank ? "Checking..." : "Verify"}
+                  </button>
+                </div>
+
+                {bankError && (
+                  <div
+                    role="alert"
+                    className="rounded-[12px] border border-[#DC2626]/30 bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-bold text-[#B91C1C] sm:col-span-2"
+                  >
+                    {bankError}
+                  </div>
+                )}
+
+                {bankState.verifiedName && (
+                  <div className={`${SECONDARY_SURFACE} space-y-2 p-3.5 sm:col-span-2`}>
+                    <div className="text-xs font-bold uppercase text-[#111]/60">
+                      Resolved Account Name
+                    </div>
+                    <div className="font-body text-base font-extrabold text-[#12372A]">
+                      {bankState.verifiedName}
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-xs font-bold">
+                      <input
+                        type="checkbox"
+                        checked={bankState.confirmed}
+                        onChange={(e) =>
+                          setBankState((prev) => ({
+                            ...prev,
+                            confirmed: e.target.checked,
+                          }))
+                        }
+                        className="h-4 w-4 accent-[#12372A]"
+                      />
+                      <span>This is my account</span>
+                    </label>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2 sm:col-span-2">
+                  <button
+                    type="submit"
+                    disabled={savingBank || !canSaveVerifiedBank(bankState)}
+                    className={`${BTN_FOREST} px-5 text-xs`}
+                  >
+                    {savingBank ? "Saving..." : "Save Bank Details"}
+                  </button>
+                  {savedBankVerified && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingBank(false)}
+                      className={`${BTN_SECONDARY} px-4 text-xs`}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
+
+            <div className="flex flex-col gap-3 border-t border-[#111]/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-medium text-[#111]/75">
+                  Available to withdraw:{" "}
+                  <strong className="font-bold text-[#12372A] tabular-nums">
+                    {formatNaira(stats.available_balance_kobo)}
+                  </strong>
+                </p>
+                {stats.available_balance_kobo < minPayoutKobo && (
+                  <p className="text-xs text-[#111]/60">
+                    Minimum payout is {formatNaira(minPayoutKobo)}.
+                  </p>
+                )}
+                {!savedBankVerified && (
+                  <p className="text-xs text-[#111]/60">
+                    Verify and save your bank account before requesting a payout.
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleRequestPayout}
+                disabled={
+                  payoutLoading ||
+                  !savedBankVerified ||
+                  stats.available_balance_kobo < minPayoutKobo
+                }
+                className={`${BTN_PRIMARY} px-5 text-xs`}
+              >
+                {payoutLoading
+                  ? "Requesting..."
+                  : `Request Payout (${formatNaira(stats.available_balance_kobo)})`}
+              </button>
+            </div>
+          </div>
+
+          {/* Payout Requests History */}
+          <div className={`${PRIMARY_CARD} space-y-4 p-5 sm:p-6`}>
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+              <div>
+                <h3 className="font-display text-xl text-[#12372A]">Payout Requests</h3>
+                <p className="text-xs text-[#111]/65">
+                  Payouts are sent manually, usually within 24 hours.
+                </p>
+              </div>
+              <p className="font-body tabular-nums text-xs">
+                <span className="font-bold text-[#12372A]">
+                  You receive {formatNaira(totalOwnerReceivesKobo)}
+                </span>{" "}
+                <span className="text-[#111]/55">
+                  · Giver paid {formatNaira(totalGiverPaidKobo)}
+                </span>
+              </p>
+            </div>
+
+            {payouts.length === 0 ? (
+              <div className={`${SECONDARY_SURFACE} p-4 text-xs font-medium text-[#111]/70`}>
+                No payout requests yet. Once your balance reaches{" "}
+                {formatNaira(minPayoutKobo)}, you can request a payout above.
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#111]/10">
+                {payouts.map((p) => {
+                  const requestedDate = new Date(p.created_at).toLocaleDateString();
+                  const paidDate = p.paid_at
+                    ? new Date(p.paid_at).toLocaleDateString()
+                    : null;
+                  return (
+                    <li
+                      key={p.id}
+                      className="flex flex-col gap-2 py-3.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div>
+                        <div className="font-display text-lg text-[#12372A] tabular-nums">
+                          {formatNaira(p.amount_kobo)}
+                        </div>
+                        <div className="mt-0.5 text-[#111]/60">
+                          {p.bank_name} · ****{String(p.account_number || "").slice(-4)}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                        <span className="rounded-full border border-[#12372A]/20 bg-[#ECF8EF] px-2.5 py-0.5 text-[#125B33]">
+                          Requested · {requestedDate}
+                        </span>
+                        <span className="text-[#111]/40" aria-hidden="true">
+                          →
+                        </span>
+                        {p.status === "paid" ? (
+                          <span className="rounded-full border border-[#12372A]/20 bg-[#ECF8EF] px-2.5 py-0.5 text-[#125B33]">
+                            Paid{paidDate ? ` · ${paidDate}` : ""}
+                          </span>
+                        ) : p.status === "rejected" ? (
+                          <span className="rounded-full border border-[#DC2626]/30 bg-[#FEF2F2] px-2.5 py-0.5 text-[#B91C1C]">
+                            Rejected{p.rejection_reason ? ` · ${p.rejection_reason}` : ""}
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-[#111]/20 bg-[#FFF6E5] px-2.5 py-0.5 text-[#111]/75">
+                            Paid (pending)
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Settings Tab */}
+      {showSettingsSection && (
+        <div className="space-y-6">
+          <div className={`${PRIMARY_CARD} space-y-4 p-5 sm:p-6`}>
+            <h2 className="font-display text-2xl text-[#12372A]">Tree Settings</h2>
+
+            <div className="divide-y divide-[#111]/10">
+              <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 py-3">
+                <span className="text-sm font-bold text-[#111]">
+                  Show gift amounts publicly on ornaments
+                </span>
+                <input
+                  type="checkbox"
+                  checked={tree.is_amounts_public}
+                  onChange={handleToggleAmountsPublic}
+                  className="h-5 w-5 shrink-0 accent-[#12372A]"
+                />
+              </label>
+
+              <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 py-3">
+                <span className="text-sm font-bold text-[#111]">
+                  Include wishes on share cards
+                </span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(tree.include_wishes_on_share)}
+                  onChange={handleToggleIncludeWishesOnShare}
+                  className="h-5 w-5 shrink-0 accent-[#12372A]"
+                />
+              </label>
+
+              <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 py-3">
+                <span>
+                  <span className="block text-sm font-bold text-[#111]">
+                    Show my tree on the public Top Trees board
+                  </span>
+                  <span className="block text-xs text-[#111]/65">
+                    Displays your tree title and box count on the Top Trees board (never
+                    amounts).
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={tree.show_on_leaderboard ?? true}
+                  onChange={handleToggleShowOnLeaderboard}
+                  className="h-5 w-5 shrink-0 accent-[#12372A]"
+                />
+              </label>
+            </div>
+
+            <form
+              onSubmit={handleSaveTreeDetails}
+              className="space-y-3 border-t border-[#111]/10 pt-4"
+            >
+              <label
+                htmlFor="edit-tree-title"
+                className="block font-display text-lg text-[#12372A]"
+              >
+                Edit Title
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  id="edit-tree-title"
+                  type="text"
+                  required
+                  maxLength={60}
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="min-h-[44px] flex-1 rounded-[14px] border border-[#111]/25 bg-white px-3.5 py-2.5 text-sm font-bold text-[#111] focus:border-[#12372A] focus:outline-none focus:ring-2 focus:ring-[#12372A]/20"
+                />
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className={`${BTN_FOREST} px-5 text-xs`}
+                >
+                  {savingSettings ? "Saving..." : "Save Title"}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Danger Zone */}
+          <div className="rounded-[14px] border border-[#DC2626]/35 bg-[#FEF2F2]/75 p-5 sm:p-6">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-[#B91C1C]">
+              Danger zone
+            </div>
+            <p className="mt-1 text-sm text-[#111]/75">
+              Ending your tree stops new gifts while keeping your history and payouts.
+            </p>
+            <div className="mt-4">
+              {!confirmDelete ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className={`${BTN_BASE} border border-[#DC2626]/40 bg-white px-4 text-xs text-[#B91C1C] hover:bg-[#FEF2F2]`}
+                >
+                  End this tree
+                </button>
+              ) : stats.available_balance_kobo > 0 ||
+                payouts.some((p) => p.status === "pending") ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#111]/20 bg-[#FFF6E5] p-3.5">
+                  <span className="text-xs font-bold text-[#111]">
+                    Withdraw your balance first before ending this tree.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="text-xs font-bold underline cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[#DC2626]/35 bg-white p-3.5">
+                  <span className="text-xs font-bold text-[#111]">
+                    New gifts will stop. Your history and payouts are kept.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleEndTree}
+                    className={`${BTN_BASE} bg-[#DC2626] px-4 text-xs text-white hover:bg-[#B91C1C]`}
+                  >
+                    Yes, end tree
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="text-xs font-bold text-[#111]/70 underline cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

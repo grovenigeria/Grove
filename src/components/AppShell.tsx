@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Logo } from "@/components/Logo";
 import { useToast } from "@/components/ToastProvider";
@@ -12,6 +12,30 @@ interface AppShellProps {
   treeSlug?: string | null;
   userEmail?: string | null;
   isAdmin?: boolean;
+}
+
+function SearchParamsTabSync({
+  onTabChange,
+}: {
+  onTabChange: (tab: string) => void;
+}) {
+  const searchParams = useSearchParams();
+  const tab = searchParams.get("tab");
+
+  useEffect(() => {
+    if (tab === "share" || tab === "payouts" || tab === "settings" || tab === "tree") {
+      onTabChange(tab);
+      return;
+    }
+    const hash = typeof window !== "undefined" ? window.location.hash.replace("#", "") : "";
+    if (hash === "share" || hash === "payouts" || hash === "settings") {
+      onTabChange(hash);
+      return;
+    }
+    onTabChange("tree");
+  }, [onTabChange, tab]);
+
+  return null;
 }
 
 export function AppShell({
@@ -26,14 +50,29 @@ export function AppShell({
   const [accountOpen, setAccountOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(initialIsAdmin);
   const [email, setEmail] = useState<string | null>(userEmail);
-  const [activeHash, setActiveHash] = useState("");
+  const [activeTab, setActiveTab] = useState("tree");
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const syncHash = () => setActiveHash(window.location.hash || "");
-    syncHash();
-    window.addEventListener("hashchange", syncHash);
-    return () => window.removeEventListener("hashchange", syncHash);
+    const syncLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get("tab");
+      const hash = window.location.hash.replace("#", "");
+      if (tab === "share" || tab === "payouts" || tab === "settings" || tab === "tree") {
+        setActiveTab(tab);
+      } else if (hash === "share" || hash === "payouts" || hash === "settings") {
+        setActiveTab(hash);
+      } else {
+        setActiveTab("tree");
+      }
+    };
+    syncLocation();
+    window.addEventListener("hashchange", syncLocation);
+    window.addEventListener("popstate", syncLocation);
+    return () => {
+      window.removeEventListener("hashchange", syncLocation);
+      window.removeEventListener("popstate", syncLocation);
+    };
   }, [pathname]);
 
   useEffect(() => {
@@ -103,19 +142,23 @@ export function AppShell({
     router.refresh();
   }
 
-  const myTreeHref = treeSlug ? `/${treeSlug}` : "/new";
+  const myTreeHref = treeSlug ? "/dashboard?tab=tree" : "/new";
   const navItems = [
-    { label: "My tree", href: myTreeHref, kind: "link" as const, icon: "tree" as const },
-    { label: "Share", href: "#share", kind: "share" as const, icon: "share" as const },
-    { label: "Payouts", href: "/dashboard#payouts", kind: "link" as const, icon: "payouts" as const },
-    { label: "Settings", href: "/dashboard#settings", kind: "link" as const, icon: "settings" as const },
+    { label: "My tree", href: myTreeHref, tab: "tree", kind: "link" as const, icon: "tree" as const },
+    {
+      label: "Share",
+      href: treeSlug ? "/dashboard?tab=share" : "#share",
+      tab: "share",
+      kind: treeSlug ? ("link" as const) : ("share" as const),
+      icon: "share" as const,
+    },
+    { label: "Payouts", href: "/dashboard?tab=payouts", tab: "payouts", kind: "link" as const, icon: "payouts" as const },
+    { label: "Settings", href: "/dashboard?tab=settings", tab: "settings", kind: "link" as const, icon: "settings" as const },
   ];
 
   function isTabActive(item: (typeof navItems)[number]) {
-    if (item.kind === "share") return false;
-    if (item.href.includes("#")) {
-      const [base, hash] = item.href.split("#");
-      return pathname === base && activeHash === `#${hash}`;
+    if (pathname === "/dashboard") {
+      return activeTab === item.tab;
     }
     return pathname === item.href;
   }
@@ -161,8 +204,11 @@ export function AppShell({
   }
 
   return (
-    <div className="min-h-screen bg-[#FFF6E5] text-[#111] pb-28 lg:pb-10">
-      <header className="sticky top-0 z-40 border-b-[2px] border-[#111] bg-[#FFF6E5]">
+    <div className="min-h-screen overflow-x-hidden bg-[#FFF6E5] text-[#111] pb-[calc(88px+env(safe-area-inset-bottom))] lg:pb-10">
+      <Suspense fallback={null}>
+        <SearchParamsTabSync onTabChange={setActiveTab} />
+      </Suspense>
+      <header className="sticky top-0 z-40 border-b-[1.5px] border-[#111] bg-[#FFF6E5]/95 backdrop-blur-xs">
         <div className="mx-auto flex h-16 max-w-[1120px] items-center justify-between gap-4 px-4">
           <div className="flex items-center gap-6">
             <Link href="/dashboard" aria-label="Grove dashboard">
@@ -184,10 +230,12 @@ export function AppShell({
                   <Link
                     key={item.label}
                     href={item.href}
+                    scroll={false}
+                    onClick={() => setActiveTab(item.tab)}
                     className={`rounded-full px-3.5 py-1.5 text-sm font-bold transition-colors ${
-                      pathname === item.href
-                        ? "bg-[#7BD389] border-[2px] border-[#111]"
-                        : "text-[#111] hover:bg-white"
+                      isTabActive(item)
+                        ? "border border-[#12372A]/20 bg-[#7BD389]/85 text-[#111]"
+                        : "text-[#111]/80 hover:bg-white hover:text-[#111]"
                     }`}
                   >
                     {item.label}
@@ -202,7 +250,7 @@ export function AppShell({
               type="button"
               onClick={() => setAccountOpen((v) => !v)}
               aria-expanded={accountOpen}
-              className="inline-flex items-center gap-1.5 rounded-full border-[2px] border-[#111] bg-white px-4 py-1.5 text-sm font-bold text-[#111] hover:bg-[#FFE27A] cursor-pointer"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[14px] border-[1.5px] border-[#111] bg-white px-4 py-1.5 text-sm font-bold text-[#111] shadow-[3px_3px_0_#111] transition-all hover:bg-[#FAF6EE] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12372A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFF6E5] cursor-pointer"
             >
               <span>Account</span>
               <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -211,7 +259,7 @@ export function AppShell({
             </button>
 
             {accountOpen && (
-              <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-[16px] border-[2px] border-[#111] bg-white p-1.5 shadow-[4px_4px_0_#111]">
+              <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-[14px] border-[1.5px] border-[#111] bg-white p-1.5 shadow-[3px_3px_0_#111]">
                 {email && (
                   <div className="truncate px-3 py-1.5 text-xs font-semibold text-[#111]/60">
                     {email}
@@ -251,12 +299,12 @@ export function AppShell({
       {/* Mobile Bottom Floating Dock */}
       <nav
         aria-label="Mobile app navigation"
-        className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 mx-auto grid max-w-md grid-cols-4 gap-1 rounded-[22px] border-[2px] border-[#111] bg-white p-1.5 shadow-[4px_4px_0_#111] lg:hidden"
+        className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 mx-auto grid max-w-md grid-cols-4 gap-1 rounded-[14px] border-[1.5px] border-[#111] bg-white p-1.5 shadow-[3px_3px_0_#111] lg:hidden"
       >
         {navItems.map((item) => {
           const active = isTabActive(item);
           const baseClasses =
-            "flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-[16px] px-1 text-[11px] font-bold leading-none transition-colors active:translate-y-[1px]";
+            "flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-[14px] px-1 text-[11px] font-bold leading-none transition-colors active:translate-y-[1px]";
 
           if (item.kind === "share") {
             return (
@@ -276,18 +324,13 @@ export function AppShell({
             <Link
               key={item.label}
               href={item.href}
-              onClick={() => {
-                if (item.href.includes("#")) {
-                  setActiveHash(`#${item.href.split("#")[1]}`);
-                } else {
-                  setActiveHash("");
-                }
-              }}
+              scroll={false}
+              onClick={() => setActiveTab(item.tab)}
               aria-current={active ? "page" : undefined}
               className={`${baseClasses} ${
                 active
-                  ? "border-[2px] border-[#111] bg-[#7BD389] text-[#111] shadow-[2px_2px_0_#111]"
-                  : "text-[#111]/80 hover:bg-[#FFF6E5] hover:text-[#111]"
+                  ? "border border-[#12372A]/20 bg-[#7BD389]/85 text-[#111]"
+                  : "text-[#111]/75 hover:bg-[#FFF6E5] hover:text-[#111]"
               }`}
             >
               {renderTabIcon(item.icon)}

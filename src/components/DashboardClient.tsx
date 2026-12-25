@@ -1,11 +1,31 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { OwnerPanel } from "@/components/OwnerPanel";
+import { useRouter, useSearchParams } from "next/navigation";
+import { toPng } from "html-to-image";
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  Landmark,
+  Share2,
+  Trees,
+} from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import {
+  OwnerPanel,
+  type ExtendedOwnerPayload,
+  type OwnerBankSummary,
+} from "@/components/OwnerPanel";
 import { useToast } from "@/components/ToastProvider";
 import { formatNaira } from "@/lib/security";
-import { getGrowthStage } from "@/lib/growth";
+import { getGrowthStage, getNextGrowthStage } from "@/lib/growth";
+
+type DashboardTab = "tree" | "share" | "payouts" | "settings";
 
 interface DashboardTree {
   id: string;
@@ -27,144 +47,679 @@ interface DashboardTree {
   }>;
 }
 
-export function DashboardClient({ tree }: { tree: DashboardTree }) {
+const TABS: Array<{ id: DashboardTab; label: string }> = [
+  { id: "tree", label: "My tree" },
+  { id: "share", label: "Share" },
+  { id: "payouts", label: "Payouts" },
+  { id: "settings", label: "Settings" },
+];
+
+const PRIMARY_CARD =
+  "rounded-[14px] border-[1.5px] border-[#111] bg-white shadow-[3px_3px_0_#111]";
+const BTN_BASE =
+  "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[14px] font-body font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12372A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFF6E5] disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
+const BTN_PRIMARY = `${BTN_BASE} border-[1.5px] border-[#111] bg-[#FF6B35] text-[#111] shadow-[3px_3px_0_#111] hover:bg-[#ff7b4d] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
+const BTN_FOREST = `${BTN_BASE} border-[1.5px] border-[#111] bg-[#12372A] text-[#FFF6E5] shadow-[3px_3px_0_#111] hover:bg-[#174636] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
+const BTN_SECONDARY = `${BTN_BASE} border border-[#111]/25 bg-white text-[#111] hover:bg-[#FAF6EE] active:translate-y-[1px]`;
+
+function AnimatedStatNumber({
+  value,
+  format = (n: number) => n.toLocaleString(),
+}: {
+  value: number;
+  format?: (n: number) => string;
+}) {
+  const reduced = useReducedMotion();
+  const [display, setDisplay] = useState(value);
+
+  useEffect(() => {
+    if (reduced || value === 0) {
+      queueMicrotask(() => setDisplay(value));
+      return;
+    }
+
+    const duration = 220;
+    const start = performance.now();
+    let raf = 0;
+
+    function tick(now: number) {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(Math.round(value * eased));
+      if (progress < 1) {
+        raf = requestAnimationFrame(tick);
+      }
+    }
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [reduced, value]);
+
+  return <span className="tabular-nums">{format(display)}</span>;
+}
+
+export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { showToast } = useToast();
+  const reducedMotion = useReducedMotion();
+  const [treeState, setTreeState] = useState<DashboardTree>(initialTree);
+  const [bankSummary, setBankSummary] = useState<OwnerBankSummary>({
+    verified: false,
+    bankName: "",
+    last4: "",
+    accountName: "",
+  });
+  const [minPayoutKobo, setMinPayoutKobo] = useState(50000);
+  const [hasSharedLink, setHasSharedLink] = useState(false);
+  const [activeTab, setActiveTab] = useState<DashboardTab>(() => {
+    const qTab = searchParams.get("tab");
+    if (qTab === "tree" || qTab === "share" || qTab === "payouts" || qTab === "settings") {
+      return qTab;
+    }
+    return "tree";
+  });
   const [copied, setCopied] = useState(false);
-  const dummyTreeRef = useRef<HTMLDivElement>(null);
-  const stage = getGrowthStage(tree.totalBoxes);
-  const sharePath = `grove.ng/${tree.slug}`;
+  const [downloading, setDownloading] = useState(false);
+  const [payoutRequesting, setPayoutRequesting] = useState(false);
+  const heroCardRef = useRef<HTMLDivElement>(null);
+
+  const stage = getGrowthStage(treeState.totalBoxes);
+  const nextStage = getNextGrowthStage(treeState.totalBoxes);
+  const sharePath = `grove.ng/${treeState.slug}`;
+
+  const progressPct = nextStage
+    ? Math.min(
+        100,
+        Math.max(
+          4,
+          Math.round(
+            ((treeState.totalBoxes - stage.minBoxes) /
+              Math.max(1, nextStage.minBoxes - stage.minBoxes)) *
+              100
+          )
+        )
+      )
+    : 100;
+  const boxesToNext = nextStage
+    ? Math.max(0, nextStage.minBoxes - treeState.totalBoxes)
+    : 0;
+
+  const urlTab = searchParams.get("tab");
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const hash = window.location.hash.replace("#", "");
+      if (urlTab === "tree" || urlTab === "share" || urlTab === "payouts" || urlTab === "settings") {
+        setActiveTab(urlTab);
+      } else if (hash === "share" || hash === "payouts" || hash === "settings") {
+        setActiveTab(hash);
+      } else {
+        setActiveTab("tree");
+      }
+    };
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    window.addEventListener("hashchange", syncFromUrl);
+    return () => {
+      window.removeEventListener("popstate", syncFromUrl);
+      window.removeEventListener("hashchange", syncFromUrl);
+    };
+  }, [urlTab]);
+
+  function selectTab(tab: DashboardTab) {
+    setActiveTab(tab);
+    router.replace(`/dashboard?tab=${tab}`, { scroll: false });
+  }
+
+  const handleDataSync = useCallback(
+    (payload: ExtendedOwnerPayload, bank: OwnerBankSummary) => {
+      setTreeState((prev) => ({
+        ...prev,
+        title: payload.tree.title,
+        totalBoxes: payload.summary?.totalBoxes ?? payload.totalBoxes ?? prev.totalBoxes,
+        giftCount: payload.summary?.giftCount ?? payload.gifts.length,
+        availableBalanceKobo:
+          payload.summary?.availableBalanceKobo ??
+          payload.availableBalanceKobo ??
+          prev.availableBalanceKobo,
+        totalRaisedKobo:
+          payload.summary?.totalRaisedKobo ??
+          payload.totalRaisedKobo ??
+          prev.totalRaisedKobo,
+      }));
+      setBankSummary(bank);
+      if (payload.summary?.minPayoutKobo) {
+        setMinPayoutKobo(payload.summary.minPayoutKobo);
+      }
+    },
+    []
+  );
 
   async function handleCopy() {
-    const url = `${window.location.origin}/${tree.slug}`;
+    const url = `${window.location.origin}/${treeState.slug}`;
     await navigator.clipboard.writeText(url);
     setCopied(true);
+    setHasSharedLink(true);
     showToast("Link copied!", "success");
     setTimeout(() => setCopied(false), 2000);
   }
 
   async function handleShare() {
-    const url = `${window.location.origin}/${tree.slug}`;
+    const url = `${window.location.origin}/${treeState.slug}`;
+    setHasSharedLink(true);
     if (navigator.share) {
       try {
         await navigator.share({
-          title: tree.title,
-          text: `Drop a gift box on ${tree.title}`,
+          title: treeState.title,
+          text: `Drop a gift box on ${treeState.title}`,
           url,
         });
         return;
       } catch {
-        // Fallback
+        // Fallback to copy
       }
     }
     await handleCopy();
   }
 
+  async function handleDownloadSnapshot() {
+    if (!heroCardRef.current) return;
+    setDownloading(true);
+    try {
+      const dataUrl = await toPng(heroCardRef.current, {
+        pixelRatio: 2,
+        cacheBust: true,
+      });
+      const link = document.createElement("a");
+      link.download = `${treeState.slug}-grove-tree.png`;
+      link.href = dataUrl;
+      link.click();
+      showToast("Snapshot downloaded!", "success");
+    } catch {
+      showToast("Could not generate snapshot image.", "error");
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  async function handleQuickRequestPayout() {
+    if (!bankSummary.verified) {
+      selectTab("payouts");
+      return;
+    }
+    setPayoutRequesting(true);
+    try {
+      const res = await fetch("/api/payouts/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ treeId: treeState.id }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.error || "Could not request payout.", "error");
+      } else {
+        showToast("Payout requested! Our team will process it shortly.", "success");
+        router.refresh();
+      }
+    } finally {
+      setPayoutRequesting(false);
+    }
+  }
+
+  const checklistSteps = [
+    {
+      id: "bank",
+      label: "Add bank details",
+      done: bankSummary.verified,
+      action: () => selectTab("payouts"),
+    },
+    {
+      id: "share",
+      label: "Share your link",
+      done: hasSharedLink || treeState.totalBoxes > 0,
+      action: () => void handleCopy(),
+    },
+    {
+      id: "gift",
+      label: "Get your first box",
+      done: treeState.totalBoxes > 0,
+      action: () => void handleCopy(),
+    },
+  ];
+  const allChecklistDone = checklistSteps.every((s) => s.done);
+
+  const revealMotion = (delay = 0) =>
+    reducedMotion
+      ? {}
+      : {
+          initial: { opacity: 0, y: 8 },
+          animate: { opacity: 1, y: 0 },
+          transition: { duration: 0.2, delay, ease: [0.22, 1, 0.36, 1] as const },
+        };
+
   return (
-    <div className="space-y-6 sm:space-y-8">
-      {/* Tree Preview Card */}
-      <section className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-4 shadow-[4px_4px_0_#111] sm:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border-[2px] border-[#111] bg-[#7BD389] px-3 py-0.5 text-xs font-bold">
-                Stage {stage.stageNumber}: {stage.name}
-              </span>
-              <span className="max-w-full truncate rounded-full border-[2px] border-[#111] bg-[#FFF6E5] px-3 py-0.5 text-xs font-bold">
-                {sharePath}
-              </span>
-            </div>
-            <h1 className="break-words font-display text-2xl text-[#12372A] sm:text-4xl">
-              {tree.title}
-            </h1>
+    <div className="space-y-6">
+      {/* Page Header */}
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#12372A]/25 bg-[#ECF8EF] px-3 py-1 text-xs font-bold text-[#125B33]">
+              <Trees className="h-3.5 w-3.5" aria-hidden="true" />
+              Stage {stage.stageNumber}: {stage.name}
+            </span>
+            <span className="max-w-full truncate rounded-full border border-[#111]/20 bg-white px-3 py-1 text-xs font-bold text-[#111]/80">
+              {sharePath}
+            </span>
           </div>
+          <h1 className="break-words font-display text-3xl leading-tight text-[#12372A] sm:text-4xl">
+            {treeState.title}
+          </h1>
+        </div>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap lg:shrink-0">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className={`${BTN_SECONDARY} px-4 text-sm`}
+          >
+            {copied ? (
+              <Check className="h-4 w-4 text-[#125B33]" aria-hidden="true" />
+            ) : (
+              <Copy className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>{copied ? "Copied!" : "Copy link"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleShare()}
+            className={`${BTN_SECONDARY} px-4 text-sm`}
+          >
+            <Share2 className="h-4 w-4" aria-hidden="true" />
+            <span>Share</span>
+          </button>
+
+          <Link
+            href={`/${treeState.slug}`}
+            className={`${BTN_PRIMARY} col-span-2 px-5 text-sm sm:col-span-1`}
+          >
+            <span>View public tree</span>
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
+      </header>
+
+      {/* Desktop Tab Bar (hidden on mobile <768px — mobile uses AppShell bottom bar) */}
+      <nav
+        aria-label="Dashboard sections"
+        className="hidden md:flex items-center gap-1.5 rounded-[14px] border border-[#111]/20 bg-white p-1.5"
+      >
+        {TABS.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
             <button
+              key={tab.id}
               type="button"
-              onClick={() => void handleCopy()}
-              className="nb-btn min-h-[46px] bg-white px-4 text-sm font-bold text-[#111]"
+              onClick={() => selectTab(tab.id)}
+              aria-current={active ? "page" : undefined}
+              className={`min-h-[40px] rounded-[10px] px-4 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12372A] cursor-pointer ${
+                active
+                  ? "bg-[#12372A] text-[#FFF6E5]"
+                  : "text-[#111]/75 hover:bg-[#FFF6E5] hover:text-[#111]"
+              }`}
             >
-              {copied ? "Copied!" : "Copy link"}
+              {tab.label}
             </button>
-            <button
-              type="button"
-              onClick={() => void handleShare()}
-              className="nb-btn min-h-[46px] bg-[#FFE27A] px-4 text-sm font-bold text-[#111]"
-            >
-              Share
-            </button>
-            <Link
-              href={`/${tree.slug}`}
-              className="nb-btn col-span-2 inline-flex min-h-[46px] items-center justify-center bg-[#FF6B35] px-5 text-sm font-bold text-[#111] sm:col-span-1"
-            >
-              View public tree
-            </Link>
-          </div>
-        </div>
-      </section>
+          );
+        })}
+      </nav>
 
-      {/* KPI Stats Row */}
-      <section className="grid grid-cols-2 gap-3 sm:gap-4">
-        <div className="min-w-0 rounded-[18px] border-[2px] border-[#111] bg-white p-4 shadow-[3px_3px_0_#111] sm:p-5">
-          <div className="text-[11px] font-bold uppercase text-[#111]/60 sm:text-xs">
-            Boxes received
-          </div>
-          <div className="mt-1 font-display text-2xl text-[#12372A] tabular-nums sm:text-3xl">
-            {tree.totalBoxes.toLocaleString()}
-          </div>
-        </div>
-        <div className="min-w-0 rounded-[18px] border-[2px] border-[#111] bg-[#7BD389] p-4 shadow-[3px_3px_0_#111] sm:p-5">
-          <div className="text-[11px] font-bold uppercase text-[#111]/75 sm:text-xs">
-            Balance
-          </div>
-          <div className="mt-1 font-display text-2xl text-[#111] tabular-nums sm:text-3xl">
-            {formatNaira(tree.availableBalanceKobo)}
-          </div>
-        </div>
-      </section>
+      {/* MY TREE TAB: Two-column layout on desktop, stacked on mobile */}
+      {activeTab === "tree" && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+          {/* Left Column (Wide) */}
+          <div className="min-w-0 space-y-6">
+            {/* Hero Card: Current Stage Illustration + Progress Bar */}
+            <motion.section
+              ref={heroCardRef}
+              {...revealMotion(0)}
+              className={`${PRIMARY_CARD} overflow-hidden p-5 sm:p-6`}
+            >
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                <div className="relative mx-auto h-44 w-44 shrink-0 overflow-hidden rounded-[14px] border border-[#111]/15 bg-[#FFF6E5] sm:mx-0 sm:h-40 sm:w-40">
+                  <img
+                    src={stage.artSrc}
+                    alt={`${stage.name} stage illustration`}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
 
-      {/* Recent Gifts */}
-      <section className="rounded-[20px] border-[2px] border-[#111] bg-white p-4 shadow-[4px_4px_0_#111] sm:p-5">
-        <h2 className="font-display text-2xl text-[#12372A]">Recent gifts</h2>
-        {tree.recentGifts.length === 0 ? (
-          <p className="mt-3 text-sm font-medium text-[#111]/65">
-            No gifts yet. Share your link to get your first gift box.
-          </p>
-        ) : (
-          <div className="mt-3 space-y-2">
-            {tree.recentGifts.map((g) => (
-              <div
-                key={g.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border-[1.5px] border-[#111]/20 bg-[#FFF6E5] px-3.5 py-2.5 text-sm sm:px-4"
-              >
-                <div className="min-w-0 flex-1">
-                  <span className="font-bold">
-                    {g.is_anonymous ? "Anonymous" : g.giver_name}
-                  </span>{" "}
-                  <span className="text-xs text-[#111]/70">×{g.quantity} boxes</span>
-                  {g.message && (
-                    <p className="mt-0.5 break-words text-xs text-[#111]/80">
-                      &ldquo;{g.message}&rdquo;
+                <div className="min-w-0 flex-1 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-hand text-lg text-[#FF6B35]">
+                      Stage {stage.stageNumber} of 8
+                    </span>
+                    <span className="text-xs font-bold tabular-nums text-[#111]/65">
+                      {treeState.totalBoxes.toLocaleString()}{" "}
+                      {treeState.totalBoxes === 1 ? "box" : "boxes"}
+                    </span>
+                  </div>
+
+                  <div>
+                    <h2 className="font-display text-2xl text-[#12372A]">
+                      {stage.name}
+                    </h2>
+                    <p className="mt-0.5 text-sm text-[#111]/70">
+                      {nextStage
+                        ? `${boxesToNext.toLocaleString()} more ${
+                            boxesToNext === 1 ? "box" : "boxes"
+                          } to reach ${nextStage.name}`
+                        : "Fully grown — still growing with every box"}
                     </p>
+                  </div>
+
+                  {/* Progress Bar */}
+                  <div className="space-y-1.5">
+                    <div
+                      role="progressbar"
+                      aria-valuenow={progressPct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label="Growth progress to next stage"
+                      className="h-3 w-full overflow-hidden rounded-full border border-[#111]/20 bg-[#FFF6E5]"
+                    >
+                      <div
+                        className="h-full rounded-full bg-[#7BD389] transition-all duration-300 motion-reduce:transition-none"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </motion.section>
+
+            {/* Stat Strip (3 metrics, single card level) */}
+            <motion.section
+              {...revealMotion(0.05)}
+              aria-label="Tree statistics"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+            >
+              <div className="rounded-[14px] border border-[#111]/20 bg-white p-4">
+                <div className="text-xs font-bold uppercase tracking-wide text-[#111]/60">
+                  Boxes received
+                </div>
+                <div className="mt-1 font-display text-2xl text-[#12372A]">
+                  <AnimatedStatNumber value={treeState.totalBoxes} />
+                </div>
+              </div>
+
+              <div className="rounded-[14px] border-[1.5px] border-[#111] bg-[#7BD389] p-4 shadow-[3px_3px_0_#111]">
+                <div className="text-xs font-bold uppercase tracking-wide text-[#111]/75">
+                  Balance
+                </div>
+                <div className="mt-1 font-display text-2xl text-[#111]">
+                  <AnimatedStatNumber
+                    value={treeState.availableBalanceKobo}
+                    format={formatNaira}
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-[14px] border border-[#111]/20 bg-white p-4">
+                <div className="text-xs font-bold uppercase tracking-wide text-[#111]/60">
+                  Total received
+                </div>
+                <div className="mt-1 font-display text-2xl text-[#12372A]">
+                  <AnimatedStatNumber
+                    value={treeState.totalRaisedKobo}
+                    format={formatNaira}
+                  />
+                </div>
+              </div>
+            </motion.section>
+
+            {/* Recent Gifts Timeline */}
+            <motion.div {...revealMotion(0.1)}>
+              <OwnerPanel
+                slug={treeState.slug}
+                treeContainerRef={heroCardRef}
+                onVisibilityChanged={() => {}}
+                activeTab="tree"
+                hideTopStats
+                hideShareActions
+                onDataSync={handleDataSync}
+                onCopyLink={() => void handleCopy()}
+              />
+            </motion.div>
+          </div>
+
+          {/* Right Column (Narrow, Sticky on Desktop) */}
+          <aside className="min-w-0 space-y-6 lg:sticky lg:top-24">
+            {/* Payout Card */}
+            <motion.section {...revealMotion(0.06)} className={`${PRIMARY_CARD} space-y-4 p-5`}>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wide text-[#111]/60">
+                    Available balance
+                  </div>
+                  <div className="mt-1 font-display text-3xl text-[#12372A] tabular-nums">
+                    {formatNaira(treeState.availableBalanceKobo)}
+                  </div>
+                </div>
+                {bankSummary.verified && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#12372A]/25 bg-[#ECF8EF] px-2.5 py-0.5 text-[11px] font-bold uppercase text-[#125B33]">
+                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                    Verified
+                  </span>
+                )}
+              </div>
+
+              {bankSummary.verified ? (
+                <div className="rounded-[12px] border border-[#111]/15 bg-[#FFF6E5]/70 px-3.5 py-2.5 text-xs">
+                  <div className="font-bold text-[#111]">
+                    {bankSummary.bankName} · ****{bankSummary.last4}
+                  </div>
+                  {bankSummary.accountName && (
+                    <div className="mt-0.5 font-medium text-[#12372A]">
+                      {bankSummary.accountName}
+                    </div>
                   )}
                 </div>
-                <span className="shrink-0 font-bold tabular-nums">{formatNaira(g.amount_kobo)}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => selectTab("payouts")}
+                  className={`${BTN_SECONDARY} w-full px-4 text-xs`}
+                >
+                  <Landmark className="h-4 w-4 text-[#12372A]" aria-hidden="true" />
+                  <span>Add your bank account</span>
+                </button>
+              )}
 
-      {/* Payouts & Settings (OwnerPanel) */}
-      <section id="payouts" className="scroll-mt-20">
-        <div id="settings" className="scroll-mt-20">
-          <OwnerPanel
-            slug={tree.slug}
-            treeContainerRef={dummyTreeRef}
-            onVisibilityChanged={() => {}}
-          />
+              <button
+                type="button"
+                onClick={() => void handleQuickRequestPayout()}
+                disabled={
+                  payoutRequesting ||
+                  !bankSummary.verified ||
+                  treeState.availableBalanceKobo < minPayoutKobo
+                }
+                className={`${BTN_PRIMARY} w-full px-4 text-sm`}
+              >
+                {payoutRequesting
+                  ? "Requesting..."
+                  : `Request Payout (${formatNaira(treeState.availableBalanceKobo)})`}
+              </button>
+
+              <p className="text-xs text-[#111]/60">
+                Minimum payout is {formatNaira(minPayoutKobo)}.
+              </p>
+            </motion.section>
+
+            {/* Share Card */}
+            <motion.section {...revealMotion(0.1)} className={`${PRIMARY_CARD} space-y-3 p-5`}>
+              <h2 className="font-display text-xl text-[#12372A]">Share your tree</h2>
+              <div className="truncate rounded-[10px] border border-[#111]/15 bg-[#FFF6E5]/70 px-3 py-2 font-mono text-xs font-bold text-[#12372A]">
+                {sharePath}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopy()}
+                  className={`${BTN_SECONDARY} px-3 text-xs`}
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{copied ? "Copied!" : "Copy"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadSnapshot()}
+                  disabled={downloading}
+                  className={`${BTN_FOREST} px-3 text-xs`}
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{downloading ? "Saving..." : "Snapshot"}</span>
+                </button>
+              </div>
+            </motion.section>
+
+            {/* First-Steps Checklist (hides automatically when all done) */}
+            {!allChecklistDone && (
+              <motion.section
+                {...revealMotion(0.14)}
+                className="rounded-[14px] border border-[#111]/20 bg-white p-5 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-lg text-[#12372A]">First steps</h2>
+                  <span className="font-hand text-base text-[#FF6B35]">
+                    {checklistSteps.filter((s) => s.done).length}/3
+                  </span>
+                </div>
+                <ul className="space-y-2">
+                  {checklistSteps.map((step) => (
+                    <li key={step.id}>
+                      <button
+                        type="button"
+                        onClick={step.action}
+                        disabled={step.done}
+                        className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-left text-xs font-bold transition-colors ${
+                          step.done
+                            ? "border-[#12372A]/20 bg-[#ECF8EF]/60 text-[#125B33] line-through opacity-75"
+                            : "border-[#111]/20 bg-[#FFF6E5]/60 text-[#111] hover:bg-[#FFF6E5] cursor-pointer"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span
+                            aria-hidden="true"
+                            className={`flex h-5 w-5 items-center justify-center rounded-full border ${
+                              step.done
+                                ? "border-[#12372A] bg-[#12372A] text-white"
+                                : "border-[#111]/30 bg-white"
+                            }`}
+                          >
+                            {step.done && <Check className="h-3 w-3" />}
+                          </span>
+                          <span>{step.label}</span>
+                        </span>
+                        {!step.done && (
+                          <ArrowRight className="h-3.5 w-3.5 text-[#111]/55" aria-hidden="true" />
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </motion.section>
+            )}
+          </aside>
         </div>
-      </section>
+      )}
+
+      {/* SHARE TAB */}
+      {activeTab === "share" && (
+        <div className="space-y-6">
+          <section className={`${PRIMARY_CARD} space-y-5 p-5 sm:p-6`}>
+            <div>
+              <h2 className="font-display text-2xl text-[#12372A]">Share your tree</h2>
+              <p className="mt-1 text-sm text-[#111]/65">
+                Send your link to friends, family, or supporters so they can drop gift boxes.
+              </p>
+            </div>
+
+            <div className="rounded-[12px] border border-[#111]/20 bg-[#FFF6E5]/70 px-4 py-3 font-mono text-sm font-bold text-[#12372A]">
+              {sharePath}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap">
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                className={`${BTN_SECONDARY} px-5 text-sm`}
+              >
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                <span>{copied ? "Copied!" : "Copy link"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleShare()}
+                className={`${BTN_FOREST} px-5 text-sm`}
+              >
+                <Share2 className="h-4 w-4" aria-hidden="true" />
+                <span>Share</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDownloadSnapshot()}
+                disabled={downloading}
+                className={`${BTN_PRIMARY} px-5 text-sm`}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>{downloading ? "Exporting..." : "Download snapshot"}</span>
+              </button>
+            </div>
+          </section>
+
+          <section className={`${PRIMARY_CARD} space-y-4 p-5 sm:p-6`}>
+            <div>
+              <h3 className="font-display text-xl text-[#12372A]">Share Card Previews</h3>
+              <p className="text-xs text-[#111]/60">
+                Download ready-to-post cards for WhatsApp Status, X, or Instagram Stories.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {[
+                { format: "og", label: "Link Preview (1200×630)" },
+                { format: "story", label: "Story Card (1080×1920)" },
+                { format: "square", label: "Square Post (1080×1080)" },
+              ].map((card) => (
+                <a
+                  key={card.format}
+                  href={`/api/trees/${treeState.slug}/share?format=${card.format}`}
+                  download={`${treeState.slug}-${card.format}.png`}
+                  className={`${BTN_SECONDARY} justify-between px-4 text-xs`}
+                >
+                  <span>{card.label}</span>
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </a>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Keep OwnerPanel mounted on non-tree tabs so Realtime updates stay active */}
+      {activeTab !== "tree" && (
+        <OwnerPanel
+          slug={treeState.slug}
+          treeContainerRef={heroCardRef}
+          onVisibilityChanged={() => {}}
+          activeTab={activeTab}
+          hideTopStats
+          hideShareActions
+          onDataSync={handleDataSync}
+          onCopyLink={() => void handleCopy()}
+        />
+      )}
     </div>
   );
 }
