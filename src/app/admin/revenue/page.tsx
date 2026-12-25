@@ -202,7 +202,7 @@ export default function AdminRevenuePage() {
   if (!data) return null;
 
   const statusTabs = (
-    <div className="inline-flex rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE] p-0.5">
+    <div className="inline-flex max-w-full overflow-x-auto rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE] p-0.5">
       {(["all", "confirmed", "pending", "failed"] as const).map((st) => (
         <button
           key={st}

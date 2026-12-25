@@ -266,7 +266,7 @@ export function AdminDateRangeControl() {
     <div
       role="group"
       aria-label="Date range"
-      className="inline-flex rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE] p-0.5"
+      className="inline-flex max-w-full overflow-x-auto rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE] p-0.5"
     >
       {options.map((opt) => {
         const active = days === opt.value;
@@ -483,11 +483,22 @@ export function AdminShell({
     }
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("touchstart", onPointerDown as EventListener);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("touchstart", onPointerDown as EventListener);
     };
   }, []);
+
+  // Close popovers/drawers on route change
+  useEffect(() => {
+    queueMicrotask(() => {
+      setBellOpen(false);
+      setAccountOpen(false);
+      setMobileNavOpen(false);
+    });
+  }, [activeHref]);
 
   const executePatch = useCallback(
     async (payload: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> | null }> => {
@@ -928,7 +939,7 @@ export function AdminShell({
 
         {/* Main Content Area */}
         <div
-          className={`transition-all duration-200 motion-reduce:transition-none ${
+          className={`min-w-0 transition-all duration-200 motion-reduce:transition-none ${
             sidebarCollapsed ? "lg:pl-[76px]" : "lg:pl-[248px]"
           }`}
         >
@@ -995,7 +1006,7 @@ export function AdminShell({
                   </button>
 
                   {bellOpen && (
-                    <div className="absolute right-0 mt-2 w-72 sm:w-80 rounded-[12px] border border-[#E5DDD0] bg-white p-3 shadow-[0_10px_30px_rgba(17,17,17,0.12)]">
+                    <div className="fixed left-4 right-4 top-[68px] z-40 max-h-[70vh] overflow-y-auto rounded-[12px] border border-[#E5DDD0] bg-white p-3 shadow-[0_10px_30px_rgba(17,17,17,0.12)] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80">
                       <div className="flex items-center justify-between border-b border-[#EFE8DC] pb-2">
                         <span className="text-xs font-semibold text-[#111]">
                           Notifications

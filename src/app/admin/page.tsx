@@ -29,13 +29,15 @@ import {
 import { formatNaira } from "@/lib/security";
 import { shouldCountReconciliationIssueAsSuspicious } from "@/lib/reconciliation";
 
-function computeDelta(curr: number, prev: number): { label: string; positive: boolean } {
-  if (prev <= 0 && curr <= 0) return { label: "0% vs prev", positive: true };
-  if (prev <= 0) return { label: "+100% vs prev", positive: true };
+function computeDelta(
+  curr: number,
+  prev: number
+): { label: string; variant: "success" | "danger" | "neutral" } {
+  if (prev <= 0) return { label: "New", variant: "neutral" };
   const pct = Math.round(((curr - prev) / prev) * 100);
   return {
     label: `${pct >= 0 ? "+" : ""}${pct}% vs prev`,
-    positive: pct >= 0,
+    variant: pct >= 0 ? "success" : "danger",
   };
 }
 
@@ -228,7 +230,7 @@ export default function AdminOverviewPage() {
       label: "Active trees",
       raw: stats.activeTrees,
       format: (n: number) => n.toLocaleString(),
-      delta: { label: `${data.trees.length} total`, positive: true },
+      delta: { label: `${data.trees.length} total`, variant: "neutral" as const },
       sparkKey: "boxes",
       color: "#12372A",
     },
@@ -236,7 +238,7 @@ export default function AdminOverviewPage() {
       label: "Gift conversion",
       raw: stats.conversionPct,
       format: (n: number) => `${n}%`,
-      delta: { label: "gift_start → paid", positive: true },
+      delta: { label: "gift_start → paid", variant: "neutral" as const },
       sparkKey: "gifts",
       color: "#FF6B35",
     },
@@ -273,14 +275,16 @@ export default function AdminOverviewPage() {
                       <CountUpNumber value={k.raw} format={k.format} />
                     </div>
                   </div>
-                  <SparklineChart
-                    data={stats.sparkSeries}
-                    dataKey={k.sparkKey}
-                    color={k.color}
-                  />
+                  {stats.series.length >= 3 && (
+                    <SparklineChart
+                      data={stats.sparkSeries}
+                      dataKey={k.sparkKey}
+                      color={k.color}
+                    />
+                  )}
                 </div>
                 <div className="mt-2.5">
-                  <StatusChip variant={k.delta.positive ? "success" : "danger"}>
+                  <StatusChip variant={k.delta.variant}>
                     {k.delta.label}
                   </StatusChip>
                 </div>

@@ -124,9 +124,9 @@ export default function AdminSystemPage() {
               {envChecklist.map((item) => (
                 <div
                   key={item.key}
-                  className="flex items-center justify-between rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE]/50 px-3.5 py-2.5 text-xs"
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE]/50 px-3.5 py-2.5 text-xs"
                 >
-                  <span className="flex items-center gap-2 truncate pr-2 font-medium text-[#111]">
+                  <span className="flex min-w-0 items-center gap-2 font-medium text-[#111]">
                     {item.set ? (
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#125B33]" />
                     ) : (

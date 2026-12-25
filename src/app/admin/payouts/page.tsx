@@ -140,7 +140,7 @@ export default function AdminPayoutsPage() {
         title="Payouts Queue"
         description="Pending requests appear first. Revealing, approving, or rejecting requires step-up verification and is logged."
         actions={
-          <div className="inline-flex rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE] p-0.5">
+          <div className="inline-flex max-w-full overflow-x-auto rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE] p-0.5">
             {(["all", "pending", "paid", "rejected"] as const).map((st) => (
               <button
                 key={st}
