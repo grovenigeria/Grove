@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -13,7 +14,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
+  ArrowLeft,
   BarChart3,
+  Bell,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   LayoutDashboard,
   LogOut,
@@ -23,22 +29,23 @@ import {
   ShieldAlert,
   TrendingUp,
   Users,
+  X,
 } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { Logo } from "@/components/Logo";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  SheetContent,
-} from "@/components/ui/dialog";
+  AdminButton,
+  AdminCard,
+  AdminSkeleton,
+  StatusChip,
+} from "@/components/admin/ui";
+import { AdminPageTransition } from "@/components/admin/motion";
+import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
+import { useToast } from "@/components/ToastProvider";
 import { formatNaira } from "@/lib/security";
+import { shouldCountReconciliationIssueAsSuspicious } from "@/lib/reconciliation";
 
 export interface AdminDataset {
   role: "admin" | "support";
@@ -130,6 +137,7 @@ export interface AdminDataset {
     detail: string | null;
     resolved: boolean;
     resolution?: string | null;
+    gift_status?: string | null;
     created_at: string;
   }>;
   webhookLogs: Array<{
@@ -208,16 +216,108 @@ export function exportCsv(filename: string, rows: Array<Record<string, unknown>>
   URL.revokeObjectURL(url);
 }
 
-const NAV_ITEMS = [
-  { href: "/admin", label: "Overview", icon: LayoutDashboard },
-  { href: "/admin/live", label: "Live now", icon: Activity },
-  { href: "/admin/revenue", label: "Revenue & gifts", icon: BarChart3 },
-  { href: "/admin/growth", label: "Growth funnel", icon: TrendingUp },
-  { href: "/admin/users", label: "Users & trees", icon: Users },
-  { href: "/admin/payouts", label: "Payouts", icon: CreditCard },
-  { href: "/admin/risk", label: "Risk & security", icon: ShieldAlert },
-  { href: "/admin/system", label: "System", icon: Server },
+const NAV_GROUPS = [
+  {
+    label: "Monitor",
+    items: [
+      { href: "/admin", label: "Overview", icon: LayoutDashboard },
+      { href: "/admin/live", label: "Live now", icon: Activity },
+    ],
+  },
+  {
+    label: "Operations",
+    items: [
+      { href: "/admin/revenue", label: "Revenue & gifts", icon: BarChart3 },
+      { href: "/admin/payouts", label: "Payouts", icon: CreditCard },
+      { href: "/admin/users", label: "Users & trees", icon: Users },
+    ],
+  },
+  {
+    label: "Insights & Safety",
+    items: [
+      { href: "/admin/growth", label: "Growth funnel", icon: TrendingUp },
+      { href: "/admin/risk", label: "Risk & security", icon: ShieldAlert },
+      { href: "/admin/system", label: "System", icon: Server },
+    ],
+  },
 ] as const;
+
+const ROUTE_TITLES: Record<string, string> = {
+  "/admin": "Overview",
+  "/admin/live": "Live now",
+  "/admin/revenue": "Revenue & gifts",
+  "/admin/growth": "Growth funnel",
+  "/admin/users": "Users & trees",
+  "/admin/payouts": "Payouts",
+  "/admin/risk": "Risk & security",
+  "/admin/system": "System",
+};
+
+export function AdminDateRangeControl() {
+  const { days, setDays } = useAdminData();
+  const options = [
+    { label: "Today", value: 1 },
+    { label: "7d", value: 7 },
+    { label: "30d", value: 30 },
+    { label: "90d", value: 90 },
+  ];
+
+  return (
+    <div
+      role="group"
+      aria-label="Date range"
+      className="inline-flex rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE] p-0.5"
+    >
+      {options.map((opt) => {
+        const active = days === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() => setDays(opt.value)}
+            aria-pressed={active}
+            className={`min-h-[36px] sm:min-h-[30px] rounded-[8px] px-3 text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer ${
+              active
+                ? "bg-white text-[#12372A] shadow-[0_1px_2px_rgba(17,17,17,0.08)]"
+                : "text-[#111]/65 hover:text-[#111]"
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function AdminPageHeader({
+  title,
+  description,
+  actions,
+  showDateRange = true,
+}: {
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+  showDateRange?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <h1 className="font-display text-2xl text-[#12372A] sm:text-3xl">{title}</h1>
+        {description && (
+          <p className="mt-0.5 text-xs text-[#111]/65 sm:text-sm">{description}</p>
+        )}
+      </div>
+      {(showDateRange || actions) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {showDateRange && <AdminDateRangeControl />}
+          {actions}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function AdminShell({
   children,
@@ -232,14 +332,29 @@ export function AdminShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { showToast } = useToast();
   const activeHref = activeHrefOverride ?? pathname;
   const [days, setDays] = useState(30);
   const [data, setData] = useState<AdminDataset | null>(previewData ?? null);
   const [loading, setLoading] = useState(!previewData);
   const [error, setError] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
+  const [bellOpen, setBellOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const reducedMotion = useReducedMotion();
+
+  // Inline step-up dialog state
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const pendingActionRef = useRef<{
+    payload: Record<string, unknown>;
+    resolve: (value: Record<string, unknown> | null) => void;
+  } | null>(null);
+
+  const bellRef = useRef<HTMLDivElement>(null);
+  const accountRef = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(async () => {
     if (previewData) {
@@ -271,33 +386,141 @@ export function AdminShell({
     });
   }, [refresh]);
 
+  // Admin-only Realtime updates for gifts, payouts, and reconciliation_issues + 15s fallback polling
+  const isAdmin = data?.role === "admin";
+  useEffect(() => {
+    if (previewData || !isAdmin) return;
+    const supabase = createClient();
+    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+
+    function startFallbackPolling() {
+      if (fallbackTimer) return;
+      fallbackTimer = setInterval(() => {
+        void refresh();
+      }, 15_000);
+    }
+
+    function stopFallbackPolling() {
+      if (!fallbackTimer) return;
+      clearInterval(fallbackTimer);
+      fallbackTimer = null;
+    }
+
+    if (!supabase) {
+      startFallbackPolling();
+      return () => stopFallbackPolling();
+    }
+
+    const channel = supabase
+      .channel("admin-live-ops")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "gifts" },
+        () => {
+          void refresh();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "payouts" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            showToast("New payout request received.", "info");
+          }
+          void refresh();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "reconciliation_issues" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const row = payload.new as { resolved?: boolean; issue_type?: string } | undefined;
+            if (row && shouldCountReconciliationIssueAsSuspicious(row)) {
+              showToast("New payment flagged for review.", "error");
+            }
+          }
+          void refresh();
+        }
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          stopFallbackPolling();
+        } else if (
+          status === "CHANNEL_ERROR" ||
+          status === "TIMED_OUT" ||
+          status === "CLOSED"
+        ) {
+          startFallbackPolling();
+        }
+      });
+
+    return () => {
+      stopFallbackPolling();
+      void supabase.removeChannel(channel);
+    };
+  }, [isAdmin, previewData, refresh, showToast]);
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
       }
+      if (e.key === "Escape") {
+        setBellOpen(false);
+        setAccountOpen(false);
+        setMobileNavOpen(false);
+      }
+    }
+    function onPointerDown(e: MouseEvent) {
+      if (bellRef.current && !bellRef.current.contains(e.target as Node)) {
+        setBellOpen(false);
+      }
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
+        setAccountOpen(false);
+      }
     }
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onPointerDown);
+    };
   }, []);
 
+  const executePatch = useCallback(
+    async (payload: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> | null }> => {
+      const res = await fetch("/api/admin", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      return { status: res.status, json };
+    },
+    []
+  );
+
   const runAction = useCallback(
-    async (payload: Record<string, unknown>) => {
+    async (payload: Record<string, unknown>): Promise<Record<string, unknown> | null> => {
       if (previewData) return { ok: true };
       try {
-        const res = await fetch("/api/admin", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const json = await res.json().catch(() => null);
-        if (res.ok) {
+        const { status, json } = await executePatch(payload);
+        if (status >= 200 && status < 300) {
           if (payload.action !== "reveal_payout_bank") {
             await refresh();
           }
           return json ?? { ok: true };
         }
+
+        if (status === 401 && json?.requiresReauth) {
+          return await new Promise<Record<string, unknown> | null>((resolve) => {
+            pendingActionRef.current = { payload, resolve };
+            setStepUpOpen(true);
+          });
+        }
+
         return {
           ok: false,
           error:
@@ -312,8 +535,50 @@ export function AdminShell({
         };
       }
     },
-    [previewData, refresh]
+    [executePatch, previewData, refresh]
   );
+
+  async function handleStepUpVerified() {
+    setStepUpOpen(false);
+    const pending = pendingActionRef.current;
+    pendingActionRef.current = null;
+    if (!pending) return;
+
+    try {
+      const { status, json } = await executePatch(pending.payload);
+      if (status >= 200 && status < 300) {
+        if (pending.payload.action !== "reveal_payout_bank") {
+          await refresh();
+        }
+        pending.resolve(json ?? { ok: true });
+      } else {
+        pending.resolve({
+          ok: false,
+          error:
+            (json as { error?: string } | null)?.error ||
+            "Action failed. Please try again.",
+          requiresReauth: Boolean((json as { requiresReauth?: boolean } | null)?.requiresReauth),
+        });
+      }
+    } catch {
+      pending.resolve({
+        ok: false,
+        error: "Network error. Please try again.",
+      });
+    }
+  }
+
+  function handleStepUpClose() {
+    setStepUpOpen(false);
+    const pending = pendingActionRef.current;
+    pendingActionRef.current = null;
+    if (pending) {
+      pending.resolve({
+        ok: false,
+        error: "Verification cancelled.",
+      });
+    }
+  }
 
   async function handleSignOut() {
     const supabase = createClient();
@@ -323,6 +588,25 @@ export function AdminShell({
     router.push("/");
     router.refresh();
   }
+
+  const openNeedsReview = useMemo(
+    () =>
+      (data?.reconciliationIssues ?? []).filter((i) =>
+        shouldCountReconciliationIssueAsSuspicious(i)
+      ),
+    [data]
+  );
+  const openReports = useMemo(
+    () => (data?.reports ?? []).filter((r) => r.status === "open"),
+    [data]
+  );
+  const pendingPayouts = useMemo(
+    () => (data?.payouts ?? []).filter((p) => p.status === "pending"),
+    [data]
+  );
+
+  const notificationCount =
+    openNeedsReview.length + openReports.length + pendingPayouts.length;
 
   const searchResults = useMemo(() => {
     if (!data) return [];
@@ -386,6 +670,8 @@ export function AdminShell({
   function navigateTo(href: string) {
     setMobileNavOpen(false);
     setCmdOpen(false);
+    setBellOpen(false);
+    setAccountOpen(false);
     if (onPreviewNavigate) {
       onPreviewNavigate(href);
     } else {
@@ -393,92 +679,218 @@ export function AdminShell({
     }
   }
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col justify-between">
-      <div className="space-y-6">
-        <div className="flex items-center justify-between px-1">
-          <Link href="/" className="inline-flex items-center gap-2">
-            <Logo variant="white" size="sm" />
-          </Link>
-          <Badge variant="success">Admin</Badge>
+  const pageTitle = ROUTE_TITLES[activeHref] ?? "Admin";
+
+  function renderNav(collapsed: boolean) {
+    return (
+      <div className="flex h-full flex-col justify-between">
+        <div className="space-y-5">
+          <div className="flex items-center justify-between px-1">
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-2 overflow-hidden"
+              title="Grove Admin"
+            >
+              {collapsed ? (
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#FF6B35] font-display text-lg text-[#111]">
+                  G
+                </span>
+              ) : (
+                <Logo variant="white" size="sm" />
+              )}
+            </Link>
+            {!collapsed && (
+              <span className="rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#FFF6E5]">
+                Admin
+              </span>
+            )}
+          </div>
+
+          <nav aria-label="Admin navigation" className="space-y-5">
+            {NAV_GROUPS.map((group) => (
+              <div key={group.label} className="space-y-1">
+                {!collapsed && (
+                  <div className="px-3 text-[10px] font-semibold uppercase tracking-wider text-[#FFF6E5]/45">
+                    {group.label}
+                  </div>
+                )}
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeHref === item.href;
+                  const badgeCount =
+                    item.href === "/admin/risk"
+                      ? openNeedsReview.length + openReports.length
+                      : item.href === "/admin/payouts"
+                        ? pendingPayouts.length
+                        : 0;
+
+                  return (
+                    <button
+                      key={item.href}
+                      type="button"
+                      title={collapsed ? item.label : undefined}
+                      onClick={() => navigateTo(item.href)}
+                      className={`group relative flex min-h-[44px] w-full items-center rounded-[10px] px-3 py-2 text-left text-sm font-medium transition-colors motion-reduce:transition-none cursor-pointer ${
+                        collapsed ? "justify-center px-0" : "justify-between"
+                      } ${
+                        active
+                          ? "bg-white/15 text-white font-semibold"
+                          : "text-[#FFF6E5]/75 hover:bg-white/10 hover:text-white"
+                      }`}
+                    >
+                      {active && (
+                        reducedMotion ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#FF6B35]"
+                          />
+                        ) : (
+                          <motion.span
+                            layoutId="admin-nav-active"
+                            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                            aria-hidden="true"
+                            className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#FF6B35]"
+                          />
+                        )
+                      )}
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        {!collapsed && <span>{item.label}</span>}
+                      </span>
+                      {!collapsed && badgeCount > 0 && (
+                        <span className="rounded-full bg-[#FF6B35] px-2 py-0.5 text-[11px] font-semibold text-[#111] tabular-nums">
+                          {badgeCount}
+                        </span>
+                      )}
+                      {collapsed && badgeCount > 0 && (
+                        <span
+                          aria-label={`${badgeCount} open items`}
+                          className="absolute top-2 right-2 h-2 w-2 rounded-full bg-[#FF6B35]"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
         </div>
 
-        <nav aria-label="Admin navigation" className="space-y-1.5">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeHref === item.href;
-            return (
-              <button
-                key={item.href}
-                type="button"
-                onClick={() => navigateTo(item.href)}
-                className={`flex w-full items-center gap-2.5 rounded-[12px] border-[2px] px-3 py-2.5 text-left text-sm font-bold transition-all cursor-pointer ${
-                  active
-                    ? "border-[#111] bg-[#FF6B35] text-[#111] shadow-[3px_3px_0_#111]"
-                    : "border-transparent text-[#FFF6E5]/85 hover:border-[#FFF6E5]/20 hover:bg-white/10"
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+        <div className="space-y-2 border-t border-white/15 pt-3">
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="hidden lg:flex min-h-[40px] w-full items-center justify-center gap-2 rounded-[10px] text-xs font-medium text-[#FFF6E5]/70 hover:bg-white/10 hover:text-white cursor-pointer"
+          >
+            {collapsed ? (
+              <ChevronRight className="h-4 w-4" />
+            ) : (
+              <>
+                <ChevronLeft className="h-4 w-4" />
+                <span>Collapse sidebar</span>
+              </>
+            )}
+          </button>
 
-      <div className="space-y-2 border-t border-white/15 pt-4">
-        <Link
-          href="/dashboard"
-          className="flex w-full items-center justify-center rounded-[12px] border-[2px] border-white/25 px-3 py-2 text-xs font-bold text-[#FFF6E5] hover:bg-white/10"
-        >
-          Back to Owner Dashboard
-        </Link>
+          <Link
+            href="/dashboard"
+            title="Back to owner dashboard"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[10px] border border-white/20 px-3 py-2 text-xs font-medium text-[#FFF6E5]/90 hover:bg-white/10"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {!collapsed && <span>Owner dashboard</span>}
+          </Link>
+        </div>
       </div>
-    </div>
-  );
+    );
+  }
 
   return (
-    <AdminContext.Provider value={{ data, loading, error, days, setDays, refresh, runAction }}>
-      <div className="min-h-screen bg-[#FFF6E5] text-[#111] font-body">
-        {/* Fixed Left Sidebar (Desktop) */}
-        <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-[248px] lg:flex-col lg:border-r-[2.5px] lg:border-[#111] lg:bg-[#12372A] lg:p-4">
-          {sidebarContent}
+    <AdminContext.Provider
+      value={{ data, loading, error, days, setDays, refresh, runAction }}
+    >
+      <div className="min-h-screen overflow-x-hidden bg-[#FFF6E5] text-[#111] font-body">
+        {/* Desktop Sidebar */}
+        <aside
+          className={`hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:flex-col lg:border-r lg:border-[#1a4938] lg:bg-[#12372A] lg:p-3.5 lg:transition-all lg:duration-200 motion-reduce:transition-none ${
+            sidebarCollapsed ? "lg:w-[76px]" : "lg:w-[248px]"
+          }`}
+        >
+          {renderNav(sidebarCollapsed)}
         </aside>
 
-        {/* Mobile Nav Sheet */}
-        <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-          <SheetContent side="left" className="bg-[#12372A] text-[#FFF6E5]">
-            <DialogHeader className="sr-only">
-              <DialogTitle>Admin Navigation</DialogTitle>
-              <DialogDescription>Navigate admin sections</DialogDescription>
-            </DialogHeader>
-            {sidebarContent}
-          </SheetContent>
-        </Dialog>
+        {/* Mobile Slide-In Drawer */}
+        {mobileNavOpen && (
+          <div
+            className="fixed inset-0 z-50 flex lg:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Admin navigation"
+          >
+            <div
+              className="fixed inset-0 bg-[#111]/40 backdrop-blur-[2px]"
+              aria-hidden="true"
+              onClick={() => setMobileNavOpen(false)}
+            />
+            <div className="relative z-10 flex h-full w-[272px] max-w-[85vw] flex-col bg-[#12372A] p-4 shadow-xl">
+              <div className="mb-2 flex justify-end">
+                <button
+                  type="button"
+                  aria-label="Close navigation"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="flex h-11 w-11 items-center justify-center rounded-[10px] text-[#FFF6E5]/80 hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              {renderNav(false)}
+            </div>
+          </div>
+        )}
 
-        {/* Global Ctrl+K Search Dialog */}
-        <Dialog open={cmdOpen} onOpenChange={setCmdOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Quick Search</DialogTitle>
-              <DialogDescription>
-                Search across users, trees, gifts, and payouts.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="mt-3 space-y-3">
+        {/* Global Ctrl+K Command Palette */}
+        {cmdOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center bg-[#111]/40 p-4 pt-[12vh] backdrop-blur-[2px]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command palette search"
+          >
+            <div
+              className="fixed inset-0"
+              aria-hidden="true"
+              onClick={() => setCmdOpen(false)}
+            />
+            <div className="relative z-10 w-full max-w-lg rounded-[12px] border border-[#E5DDD0] bg-white p-4 shadow-[0_12px_32px_rgba(17,17,17,0.16)]">
+              <div className="flex items-center justify-between gap-2 pb-3">
+                <div className="flex items-center gap-2 text-sm font-semibold text-[#111]">
+                  <Search className="h-4 w-4 text-[#12372A]" aria-hidden="true" />
+                  <span>Quick search</span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close search"
+                  onClick={() => setCmdOpen(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-[8px] text-[#111]/60 hover:bg-[#FAF6EE] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
               <Input
                 autoFocus
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
-                placeholder="Type an email, slug, giver name, or bank..."
+                placeholder="Search users, trees, gifts, or payouts..."
+                className="h-11 rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE]/50 text-sm shadow-none focus-visible:ring-[#12372A]/30"
               />
-              <div className="max-h-64 space-y-1.5 overflow-y-auto">
+              <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
                 {cmdQuery.trim().length === 0 ? (
-                  <p className="py-4 text-center text-xs font-medium text-[#111]/60">
-                    Start typing to search users, trees, gifts, or payouts.
+                  <p className="py-5 text-center text-xs text-[#111]/55">
+                    Type an email, tree slug, giver name, or bank name.
                   </p>
                 ) : searchResults.length === 0 ? (
-                  <p className="py-4 text-center text-xs font-medium text-[#111]/60">
+                  <p className="py-5 text-center text-xs text-[#111]/55">
                     No matches for &ldquo;{cmdQuery}&rdquo;.
                   </p>
                 ) : (
@@ -487,120 +899,244 @@ export function AdminShell({
                       key={idx}
                       type="button"
                       onClick={() => navigateTo(item.href)}
-                      className="flex w-full items-center justify-between rounded-[12px] border-[1.5px] border-[#111] bg-[#FFF6E5] px-3 py-2 text-left hover:bg-[#FFE27A] cursor-pointer"
+                      className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-[10px] border border-[#EFE8DC] bg-white px-3 py-2 text-left hover:bg-[#FAF6EE] cursor-pointer"
                     >
-                      <div>
-                        <div className="text-sm font-bold">{item.label}</div>
-                        <div className="text-xs text-[#111]/65">{item.sub}</div>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-semibold text-[#111]">
+                          {item.label}
+                        </div>
+                        <div className="truncate text-xs text-[#111]/60">{item.sub}</div>
                       </div>
-                      <Badge variant="info">{item.kind}</Badge>
+                      <StatusChip variant="info">{item.kind}</StatusChip>
                     </button>
                   ))
                 )}
               </div>
             </div>
-          </DialogContent>
-        </Dialog>
+          </div>
+        )}
+
+        {/* Inline Step-Up Verification Dialog */}
+        {stepUpOpen && (
+          <AdminStepUpDialog
+            open={stepUpOpen}
+            adminEmail={data?.adminEmail ?? ""}
+            onClose={handleStepUpClose}
+            onVerified={() => void handleStepUpVerified()}
+          />
+        )}
 
         {/* Main Content Area */}
-        <div className="lg:pl-[248px]">
+        <div
+          className={`transition-all duration-200 motion-reduce:transition-none ${
+            sidebarCollapsed ? "lg:pl-[76px]" : "lg:pl-[248px]"
+          }`}
+        >
           {/* Sticky Top Bar */}
-          <header className="sticky top-0 z-30 border-b-[2.5px] border-[#111] bg-[#FFF6E5]/95 px-4 py-3 backdrop-blur-xs sm:px-6">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Button
+          <header className="sticky top-0 z-30 border-b border-[#E5DDD0] bg-[#FFF6E5]/95 px-4 py-2.5 backdrop-blur-xs sm:px-6">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+              {/* Left: Mobile menu + Breadcrumb & Page Title */}
+              <div className="flex min-w-0 items-center gap-2.5">
+                <button
                   type="button"
-                  size="icon"
-                  variant="default"
                   aria-label="Open admin menu"
                   onClick={() => setMobileNavOpen(true)}
-                  className="lg:hidden"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#E5DDD0] bg-white text-[#111] hover:bg-[#FAF6EE] lg:hidden cursor-pointer"
                 >
-                  <Menu className="h-4 w-4" />
-                </Button>
+                  <Menu className="h-5 w-5" />
+                </button>
 
+                <nav aria-label="Breadcrumb" className="min-w-0">
+                  <ol className="flex items-center gap-1.5 text-xs text-[#111]/55">
+                    <li>
+                      <Link href="/admin" className="hover:text-[#111]">
+                        Admin
+                      </Link>
+                    </li>
+                    <li aria-hidden="true">/</li>
+                    <li className="truncate font-semibold text-[#111]">{pageTitle}</li>
+                  </ol>
+                </nav>
+              </div>
+
+              {/* Right: Search, Notifications Bell, Account Menu */}
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setCmdOpen(true)}
-                  className="inline-flex h-9 items-center gap-2 rounded-[12px] border-[2px] border-[#111] bg-white px-3 text-xs font-bold text-[#111]/75 shadow-[2px_2px_0_#111] hover:bg-[#FFE27A] cursor-pointer"
+                  aria-label="Search (Ctrl+K)"
+                  className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-[10px] border border-[#E5DDD0] bg-white px-3 text-xs font-medium text-[#111]/70 shadow-[0_1px_2px_rgba(17,17,17,0.04)] hover:bg-[#FAF6EE] hover:text-[#111] cursor-pointer"
                 >
-                  <Search className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Search users, trees, gifts...</span>
-                  <span className="sm:hidden">Search</span>
-                  <kbd className="rounded border border-[#111]/30 bg-[#FFF6E5] px-1.5 py-0.5 text-[10px]">
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden md:inline">Search…</span>
+                  <kbd className="hidden sm:inline rounded border border-[#E5DDD0] bg-[#FAF6EE] px-1.5 py-0.5 text-[10px] font-semibold text-[#111]/60">
                     Ctrl+K
                   </kbd>
                 </button>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-[12px] border-[2px] border-[#111] bg-white p-0.5">
-                  {[
-                    { label: "Today", value: 1 },
-                    { label: "7d", value: 7 },
-                    { label: "30d", value: 30 },
-                    { label: "90d", value: 90 },
-                  ].map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setDays(opt.value)}
-                      className={`rounded-[8px] px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer ${
-                        days === opt.value
-                          ? "bg-[#FF6B35] text-[#111]"
-                          : "text-[#111]/70 hover:bg-[#FFF6E5]"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                {/* Live Notifications Bell */}
+                <div className="relative" ref={bellRef}>
+                  <button
+                    type="button"
+                    aria-label={`Notifications (${notificationCount} open)`}
+                    aria-expanded={bellOpen}
+                    onClick={() => {
+                      setBellOpen((o) => !o);
+                      setAccountOpen(false);
+                    }}
+                    className="relative flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-[10px] border border-[#E5DDD0] bg-white text-[#111]/80 shadow-[0_1px_2px_rgba(17,17,17,0.04)] hover:bg-[#FAF6EE] hover:text-[#111] cursor-pointer"
+                  >
+                    <Bell className="h-4 w-4" aria-hidden="true" />
+                    {notificationCount > 0 && (
+                      <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#FF6B35] px-1 text-[10px] font-bold text-[#111] tabular-nums">
+                        {notificationCount > 99 ? "99+" : notificationCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {bellOpen && (
+                    <div className="absolute right-0 mt-2 w-72 sm:w-80 rounded-[12px] border border-[#E5DDD0] bg-white p-3 shadow-[0_10px_30px_rgba(17,17,17,0.12)]">
+                      <div className="flex items-center justify-between border-b border-[#EFE8DC] pb-2">
+                        <span className="text-xs font-semibold text-[#111]">
+                          Notifications
+                        </span>
+                        <StatusChip variant={notificationCount > 0 ? "accent" : "neutral"}>
+                          {notificationCount} open
+                        </StatusChip>
+                      </div>
+                      <div className="mt-2 space-y-1.5">
+                        {notificationCount === 0 ? (
+                          <p className="py-4 text-center text-xs text-[#111]/55">
+                            All caught up. No open alerts.
+                          </p>
+                        ) : (
+                          <>
+                            {pendingPayouts.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => navigateTo("/admin/payouts")}
+                                className="flex min-h-[44px] w-full items-center justify-between rounded-[10px] px-2.5 py-2 text-left text-xs hover:bg-[#FAF6EE] cursor-pointer"
+                              >
+                                <span className="font-medium text-[#111]">
+                                  Pending payouts
+                                </span>
+                                <StatusChip variant="warning">
+                                  {pendingPayouts.length}
+                                </StatusChip>
+                              </button>
+                            )}
+                            {openNeedsReview.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => navigateTo("/admin/risk")}
+                                className="flex min-h-[44px] w-full items-center justify-between rounded-[10px] px-2.5 py-2 text-left text-xs hover:bg-[#FAF6EE] cursor-pointer"
+                              >
+                                <span className="font-medium text-[#111]">
+                                  Payments needing review
+                                </span>
+                                <StatusChip variant="danger">
+                                  {openNeedsReview.length}
+                                </StatusChip>
+                              </button>
+                            )}
+                            {openReports.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => navigateTo("/admin/risk")}
+                                className="flex min-h-[44px] w-full items-center justify-between rounded-[10px] px-2.5 py-2 text-left text-xs hover:bg-[#FAF6EE] cursor-pointer"
+                              >
+                                <span className="font-medium text-[#111]">
+                                  Open tree reports
+                                </span>
+                                <StatusChip variant="warning">
+                                  {openReports.length}
+                                </StatusChip>
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {data?.adminEmail && (
-                  <Badge variant="dark" className="hidden sm:inline-flex">
-                    {data.adminEmail}
-                  </Badge>
-                )}
+                {/* Account Menu */}
+                <div className="relative" ref={accountRef}>
+                  <button
+                    type="button"
+                    aria-label="Admin account menu"
+                    aria-expanded={accountOpen}
+                    onClick={() => {
+                      setAccountOpen((o) => !o);
+                      setBellOpen(false);
+                    }}
+                    className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-[10px] border border-[#E5DDD0] bg-white px-2.5 text-xs font-medium text-[#111] shadow-[0_1px_2px_rgba(17,17,17,0.04)] hover:bg-[#FAF6EE] cursor-pointer"
+                  >
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#12372A] text-[11px] font-bold text-[#FFF6E5]">
+                      {(data?.adminEmail?.[0] ?? "A").toUpperCase()}
+                    </span>
+                    <span className="hidden max-w-[140px] truncate md:inline">
+                      {data?.adminEmail ?? "Admin"}
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 text-[#111]/55" aria-hidden="true" />
+                  </button>
 
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={handleSignOut}
-                  aria-label="Sign out"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Sign out</span>
-                </Button>
+                  {accountOpen && (
+                    <div className="absolute right-0 mt-2 w-56 rounded-[12px] border border-[#E5DDD0] bg-white p-1.5 shadow-[0_10px_30px_rgba(17,17,17,0.12)]">
+                      {data?.adminEmail && (
+                        <div className="border-b border-[#EFE8DC] px-2.5 py-2 text-[11px] text-[#111]/60 truncate">
+                          {data.adminEmail}
+                        </div>
+                      )}
+                      <Link
+                        href="/dashboard"
+                        onClick={() => setAccountOpen(false)}
+                        className="mt-1 flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-[8px] px-2.5 py-2 text-xs font-medium text-[#111] hover:bg-[#FAF6EE]"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5 text-[#12372A]" aria-hidden="true" />
+                        Back to owner dashboard
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => void handleSignOut()}
+                        className="flex min-h-[44px] sm:min-h-[36px] w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                      >
+                        <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                        Sign out
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </header>
 
           <main className="mx-auto max-w-6xl p-4 sm:p-6">
             {data?.securitySoftMode && (
-              <div className="mb-5 rounded-[14px] border-[2px] border-[#111] bg-[#FFE27A] px-4 py-3 text-xs font-bold text-[#111] shadow-[3px_3px_0_#111] sm:text-sm">
-                SECURITY_SOFT_MODE is ON — missing Turnstile or Upstash keys are bypassed with
-                warnings. Turn off before production launch.
+              <div className="mb-5 rounded-[12px] border border-[#F3D299] bg-[#FEF6E6] px-4 py-3 text-xs font-medium text-[#8F5300]">
+                <span className="font-semibold">SECURITY_SOFT_MODE is ON</span> — missing
+                Turnstile or Upstash keys are bypassed with warnings. Turn off before
+                production launch.
               </div>
             )}
 
             {loading && !data ? (
               <div className="space-y-5" aria-label="Loading admin view">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {Array.from({ length: 4 }).map((_, i) => (
-                    <Skeleton key={i} className="h-28 w-full" />
+                    <AdminSkeleton key={i} className="h-24 w-full" />
                   ))}
                 </div>
-                <Skeleton className="h-72 w-full" />
-                <Skeleton className="h-56 w-full" />
+                <AdminSkeleton className="h-64 w-full" />
+                <AdminSkeleton className="h-48 w-full" />
               </div>
             ) : error ? (
-              <div className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-6 shadow-[4px_4px_0_#111]">
-                <h2 className="font-display text-2xl text-[#D9381E]">
+              <AdminCard className="p-6">
+                <h2 className="font-display text-2xl text-[#B91C1C]">
                   Could not load admin data
                 </h2>
-                <p className="mt-1 text-sm font-medium text-[#111]/75">{error}</p>
-                <Button
+                <p className="mt-1 text-sm text-[#111]/70">{error}</p>
+                <AdminButton
                   type="button"
                   variant="primary"
                   size="sm"
@@ -608,10 +1144,10 @@ export function AdminShell({
                   onClick={() => void refresh()}
                 >
                   Retry
-                </Button>
-              </div>
+                </AdminButton>
+              </AdminCard>
             ) : (
-              children
+              <AdminPageTransition key={activeHref}>{children}</AdminPageTransition>
             )}
           </main>
         </div>

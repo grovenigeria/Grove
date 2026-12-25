@@ -1,11 +1,18 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
-import { useAdminData } from "@/components/admin/AdminShell";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { CheckCircle2, ShieldAlert, ShieldCheck } from "lucide-react";
+import { AdminPageHeader, useAdminData } from "@/components/admin/AdminShell";
+import {
+  AdminButton,
+  AdminCard,
+  AdminCardContent,
+  AdminCardDescription,
+  AdminCardHeader,
+  AdminCardTitle,
+  AdminEmptyState,
+  StatusChip,
+} from "@/components/admin/ui";
 import { useToast } from "@/components/ToastProvider";
 import { formatNaira } from "@/lib/security";
 import {
@@ -17,15 +24,12 @@ export default function AdminRiskPage() {
   const { data, runAction } = useAdminData();
   const { showToast } = useToast();
   const [busyIssueId, setBusyIssueId] = useState<string | null>(null);
-  const [actionBanner, setActionBanner] = useState<{
-    message: string;
-    requiresReauth?: boolean;
-  } | null>(null);
+  const [reviewTab, setReviewTab] = useState<"open" | "resolved">("open");
 
   const summary = useMemo(() => {
     if (!data) return null;
-    const failedLogins = data.securityEvents.filter((e) =>
-      e.event_type.includes("login") || e.event_type.includes("auth")
+    const failedLogins = data.securityEvents.filter(
+      (e) => e.event_type.includes("login") || e.event_type.includes("auth")
     );
     const rateLimits = data.securityEvents.filter((e) =>
       e.event_type.includes("rate_limit")
@@ -39,6 +43,7 @@ export default function AdminRiskPage() {
     const openNeedsReview = data.reconciliationIssues.filter((i) =>
       shouldCountReconciliationIssueAsSuspicious(i)
     );
+    const resolvedIssues = data.reconciliationIssues.filter((i) => i.resolved);
     const bannedUsers = data.users.filter((u) => u.is_banned);
     return {
       failedLogins,
@@ -46,6 +51,7 @@ export default function AdminRiskPage() {
       turnstileFails,
       suspiciousPayments,
       openNeedsReview,
+      resolvedIssues,
       bannedUsers,
     };
   }, [data]);
@@ -55,27 +61,21 @@ export default function AdminRiskPage() {
     action: "confirm_reconciliation_issue" | "ignore_reconciliation_issue"
   ) {
     setBusyIssueId(issueId);
-    setActionBanner(null);
     try {
       const res = (await runAction({ action, issueId })) as {
         ok?: boolean;
         error?: string;
-        requiresReauth?: boolean;
       } | null;
 
       if (res && res.ok !== false && !res.error) {
         showToast(
           action === "confirm_reconciliation_issue"
             ? "Payment confirmed and gift updated."
-            : "Payment issue marked as ignored.",
+            : "Payment issue marked as resolved.",
           "success"
         );
       } else {
-        const msg = res?.requiresReauth
-          ? "Please sign in again to continue."
-          : res?.error || "Could not complete action.";
-        setActionBanner({ message: msg, requiresReauth: Boolean(res?.requiresReauth) });
-        showToast(msg, "error");
+        showToast(res?.error || "Could not complete action.", "error");
       }
     } finally {
       setBusyIssueId(null);
@@ -84,112 +84,161 @@ export default function AdminRiskPage() {
 
   if (!data || !summary) return null;
 
+  const displayedIssues =
+    reviewTab === "open" ? summary.openNeedsReview : summary.resolvedIssues;
+  const openReportsCount = data.reports.filter((r) => r.status === "open").length;
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl text-[#12372A]">Risk & Security</h1>
-        <p className="text-xs font-medium text-[#111]/65">
-          Failed auth attempts, rate limits, Turnstile blocks, reconciliation, reports, bans,
-          and audit trail.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Risk & Security"
+        description="Failed auth attempts, rate limits, Turnstile blocks, payment reconciliation, reports, bans, and audit trail."
+      />
 
       {/* Security Summary KPIs */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs font-bold uppercase text-[#111]/60">Failed Logins</div>
-            <div className="mt-1 font-display text-3xl text-[#12372A] tabular-nums">
+        <AdminCard>
+          <AdminCardContent className="p-4">
+            <div className="text-xs font-medium text-[#111]/60">Failed Logins</div>
+            <div className="mt-1 font-display text-2xl text-[#12372A] tabular-nums sm:text-3xl">
               {summary.failedLogins.length}
             </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs font-bold uppercase text-[#111]/60">Rate-Limit Hits</div>
-            <div className="mt-1 font-display text-3xl text-[#FF6B35] tabular-nums">
+          </AdminCardContent>
+        </AdminCard>
+        <AdminCard>
+          <AdminCardContent className="p-4">
+            <div className="text-xs font-medium text-[#111]/60">Rate-Limit Hits</div>
+            <div className="mt-1 font-display text-2xl text-[#B83B12] tabular-nums sm:text-3xl">
               {summary.rateLimits.length}
             </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs font-bold uppercase text-[#111]/60">Turnstile Fails</div>
-            <div className="mt-1 font-display text-3xl text-[#12372A] tabular-nums">
+          </AdminCardContent>
+        </AdminCard>
+        <AdminCard>
+          <AdminCardContent className="p-4">
+            <div className="text-xs font-medium text-[#111]/60">Turnstile Fails</div>
+            <div className="mt-1 font-display text-2xl text-[#12372A] tabular-nums sm:text-3xl">
               {summary.turnstileFails.length}
             </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs font-bold uppercase text-[#111]/60">
+          </AdminCardContent>
+        </AdminCard>
+        <AdminCard>
+          <AdminCardContent className="p-4">
+            <div className="text-xs font-medium text-[#111]/60">
               Suspicious Payments
             </div>
-            <div className="mt-1 font-display text-3xl text-[#D9381E] tabular-nums">
+            <div className="mt-1 font-display text-2xl text-[#B91C1C] tabular-nums sm:text-3xl">
               {summary.suspiciousPayments.length + summary.openNeedsReview.length}
             </div>
-          </CardContent>
-        </Card>
+          </AdminCardContent>
+        </AdminCard>
       </div>
 
       {/* Needs Review (Payment Mismatches & Unknown Refs) */}
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            Needs Review ({data.reconciliationIssues.filter((i) => !i.resolved).length})
-          </CardTitle>
-          <CardDescription>
-            Under/overpayments, late transfers, or unknown references requiring manual action (re-auth required)
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2.5">
-          {actionBanner && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border-[2px] border-[#111] bg-[#FF6B35]/20 p-3 text-xs font-bold text-[#111]">
-              <span>{actionBanner.message}</span>
-              {actionBanner.requiresReauth && (
-                <Link
-                  href="/login?redirectTo=/admin/risk"
-                  className="rounded-[10px] border-[2px] border-[#111] bg-white px-3 py-1 text-xs font-bold hover:bg-[#FFE27A]"
-                >
-                  Sign in again
-                </Link>
-              )}
+      <AdminCard>
+        <AdminCardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <AdminCardTitle>Needs Review</AdminCardTitle>
+              <StatusChip
+                variant={summary.openNeedsReview.length > 0 ? "danger" : "neutral"}
+              >
+                {summary.openNeedsReview.length} open
+              </StatusChip>
             </div>
-          )}
-          {data.reconciliationIssues.filter((i) => !i.resolved).length === 0 ? (
-            <p className="py-4 text-center text-xs font-medium text-[#111]/60">
-              No payments waiting for review.
-            </p>
+            <AdminCardDescription>
+              Under/overpayments, late transfers, or unknown references. Confirmed and expired
+              gifts auto-resolve.
+            </AdminCardDescription>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Needs review filter"
+            className="inline-flex self-start rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE] p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={reviewTab === "open"}
+              onClick={() => setReviewTab("open")}
+              className={`min-h-[36px] sm:min-h-[30px] rounded-[8px] px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                reviewTab === "open"
+                  ? "bg-white text-[#12372A] shadow-[0_1px_2px_rgba(17,17,17,0.08)]"
+                  : "text-[#111]/65 hover:text-[#111]"
+              }`}
+            >
+              Open ({summary.openNeedsReview.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={reviewTab === "resolved"}
+              onClick={() => setReviewTab("resolved")}
+              className={`min-h-[36px] sm:min-h-[30px] rounded-[8px] px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                reviewTab === "resolved"
+                  ? "bg-white text-[#12372A] shadow-[0_1px_2px_rgba(17,17,17,0.08)]"
+                  : "text-[#111]/65 hover:text-[#111]"
+              }`}
+            >
+              Resolved ({summary.resolvedIssues.length})
+            </button>
+          </div>
+        </AdminCardHeader>
+
+        <AdminCardContent className="space-y-3">
+          {displayedIssues.length === 0 ? (
+            <AdminEmptyState
+              icon={CheckCircle2}
+              title={
+                reviewTab === "open"
+                  ? "No payments waiting for review"
+                  : "No resolved payment issues yet"
+              }
+              description={
+                reviewTab === "open"
+                  ? "Confirmed, expired, pending, and abandoned gifts never clutter this queue."
+                  : "Resolved or auto-confirmed issues will appear here."
+              }
+            />
           ) : (
-            data.reconciliationIssues
-              .filter((i) => !i.resolved)
-              .map((issue) => (
-                <div
-                  key={issue.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-[1.5px] border-[#111] bg-[#FFE27A]/35 p-3.5 text-xs"
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-[#111]">
-                      Ref: {issue.payment_ref} · Actual {formatNaira(issue.actual_kobo)} vs
-                      Expected {formatNaira(issue.expected_kobo)}
-                    </div>
-                    <div className="text-[#111]/75">
-                      {new Date(issue.created_at).toLocaleString()}
-                      {issue.velv_reference ? ` · Velv Ref: ${issue.velv_reference}` : ""}
-                      {issue.velv_transaction_id
-                        ? ` · Tx ID: ${issue.velv_transaction_id}`
-                        : ""}
-                    </div>
-                    {issue.detail && (
-                      <div className="font-medium text-[#111]/80">{issue.detail}</div>
-                    )}
+            displayedIssues.map((issue) => (
+              <div
+                key={issue.id}
+                className="flex flex-col gap-3 rounded-[12px] border border-[#E5DDD0] bg-[#FAF6EE]/65 p-4 text-xs sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-[#111] break-all">
+                      Ref: {issue.payment_ref}
+                    </span>
+                    <StatusChip variant={issue.resolved ? "success" : "warning"}>
+                      {issue.resolved ? issue.resolution || "resolved" : issue.issue_type}
+                    </StatusChip>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="font-medium text-[#111]/85 tabular-nums">
+                    Actual {formatNaira(issue.actual_kobo)} vs Expected{" "}
+                    {formatNaira(issue.expected_kobo)}
+                  </div>
+                  <div className="text-[#111]/60">
+                    {new Date(issue.created_at).toLocaleString()}
+                    {issue.velv_reference ? ` · Velv Ref: ${issue.velv_reference}` : ""}
+                    {issue.velv_transaction_id
+                      ? ` · Tx ID: ${issue.velv_transaction_id}`
+                      : ""}
+                  </div>
+                  {issue.detail && (
+                    <div className="text-[#111]/75">{issue.detail}</div>
+                  )}
+                </div>
+
+                {!issue.resolved && (
+                  <div className="flex flex-wrap gap-2">
                     {issue.gift_id && (
-                      <Button
+                      <AdminButton
                         type="button"
                         size="sm"
-                        variant="secondary"
+                        variant="primary"
+                        loading={busyIssueId === issue.id}
                         disabled={busyIssueId === issue.id}
                         onClick={() =>
                           void handleReviewAction(
@@ -198,13 +247,14 @@ export default function AdminRiskPage() {
                           )
                         }
                       >
-                        {busyIssueId === issue.id ? "Working..." : "Confirm"}
-                      </Button>
+                        Confirm
+                      </AdminButton>
                     )}
-                    <Button
+                    <AdminButton
                       type="button"
                       size="sm"
                       variant="outline"
+                      loading={busyIssueId === issue.id}
                       disabled={busyIssueId === issue.id}
                       onClick={() =>
                         void handleReviewAction(
@@ -213,49 +263,59 @@ export default function AdminRiskPage() {
                         )
                       }
                     >
-                      {busyIssueId === issue.id ? "Working..." : "Ignore"}
-                    </Button>
+                      Ignore
+                    </AdminButton>
                   </div>
-                </div>
-              ))
+                )}
+              </div>
+            ))
           )}
-        </CardContent>
-      </Card>
+        </AdminCardContent>
+      </AdminCard>
 
       {/* Reports Queue */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Reports Queue ({data.reports.length})</CardTitle>
-          <CardDescription>User-submitted reports on public trees</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2.5">
+      <AdminCard>
+        <AdminCardHeader>
+          <div className="flex items-center gap-2">
+            <AdminCardTitle>Reports Queue</AdminCardTitle>
+            <StatusChip variant={openReportsCount > 0 ? "warning" : "neutral"}>
+              {openReportsCount} open
+            </StatusChip>
+          </div>
+          <AdminCardDescription>User-submitted reports on public trees</AdminCardDescription>
+        </AdminCardHeader>
+        <AdminCardContent className="space-y-3">
           {data.reports.length === 0 ? (
-            <p className="py-4 text-center text-xs font-medium text-[#111]/60">
-              No reports in queue.
-            </p>
+            <AdminEmptyState
+              icon={ShieldCheck}
+              title="No reports in queue"
+              description="User-submitted reports will appear here for review."
+            />
           ) : (
             data.reports.map((r) => (
               <div
                 key={r.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-[1.5px] border-[#111] bg-[#FFF6E5] p-3.5"
+                className="flex flex-col gap-3 rounded-[12px] border border-[#E5DDD0] bg-[#FAF6EE]/50 p-4 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div>
-                  <div className="text-sm font-bold">
-                    {r.trees?.title ?? "Tree"} · {r.reason}
-                  </div>
-                  {r.details && <div className="text-xs text-[#111]/75">{r.details}</div>}
-                  <div className="mt-1">
-                    <Badge variant={r.status === "open" ? "warning" : "success"}>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-[#111]">
+                      {r.trees?.title ?? "Tree"} · {r.reason}
+                    </span>
+                    <StatusChip variant={r.status === "open" ? "warning" : "success"}>
                       {r.status}
-                    </Badge>
+                    </StatusChip>
                   </div>
+                  {r.details && (
+                    <div className="text-xs text-[#111]/70">{r.details}</div>
+                  )}
                 </div>
                 {r.status === "open" && (
-                  <div className="flex gap-2">
-                    <Button
+                  <div className="flex flex-wrap gap-2">
+                    <AdminButton
                       type="button"
                       size="sm"
-                      variant="secondary"
+                      variant="primary"
                       onClick={() =>
                         void runAction({
                           action: "resolve_report",
@@ -265,8 +325,8 @@ export default function AdminRiskPage() {
                       }
                     >
                       Resolve
-                    </Button>
-                    <Button
+                    </AdminButton>
+                    <AdminButton
                       type="button"
                       size="sm"
                       variant="outline"
@@ -279,140 +339,129 @@ export default function AdminRiskPage() {
                       }
                     >
                       Dismiss
-                    </Button>
+                    </AdminButton>
                   </div>
                 )}
               </div>
             ))
           )}
-        </CardContent>
-      </Card>
+        </AdminCardContent>
+      </AdminCard>
 
-      {/* Reconciliation & Banned List */}
+      {/* Banned Accounts & Security Events */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              Reconciliation Issues ({data.reconciliationIssues.length})
-            </CardTitle>
-            <CardDescription>Payment gateway vs ledger mismatches</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {data.reconciliationIssues.length === 0 ? (
-              <p className="py-4 text-center text-xs font-medium text-[#111]/60">
-                All confirmed gifts match the payment provider.
-              </p>
-            ) : (
-              data.reconciliationIssues.map((issue) => (
-                <div
-                  key={issue.id}
-                  className="flex flex-wrap items-center justify-between rounded-[12px] border border-[#111]/20 bg-[#FF6B35]/15 px-3 py-2 text-xs font-bold"
-                >
-                  <span>
-                    {issue.payment_ref} · {issue.issue_type}
-                  </span>
-                  <span>{issue.detail}</span>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Banned Accounts ({summary.bannedUsers.length})</CardTitle>
-            <CardDescription>Users blocked from creating trees or payouts</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
+        <AdminCard>
+          <AdminCardHeader>
+            <div className="flex items-center gap-2">
+              <AdminCardTitle>Banned Accounts</AdminCardTitle>
+              <StatusChip variant="neutral">{summary.bannedUsers.length}</StatusChip>
+            </div>
+            <AdminCardDescription>
+              Users blocked from creating trees or payouts
+            </AdminCardDescription>
+          </AdminCardHeader>
+          <AdminCardContent className="space-y-2">
             {summary.bannedUsers.length === 0 ? (
-              <p className="py-4 text-center text-xs font-medium text-[#111]/60">
-                No banned accounts.
-              </p>
+              <AdminEmptyState
+                icon={ShieldCheck}
+                title="No banned accounts"
+              />
             ) : (
               summary.bannedUsers.map((u) => (
                 <div
                   key={u.id}
-                  className="flex items-center justify-between rounded-[12px] border border-[#111]/20 bg-[#FFF6E5] px-3 py-2 text-xs font-bold"
+                  className="flex items-center justify-between gap-2 rounded-[10px] border border-[#E5DDD0] bg-[#FAF6EE]/50 px-3.5 py-2.5 text-xs font-medium"
                 >
-                  <span>{u.email}</span>
-                  <Badge variant="danger">Banned</Badge>
+                  <span className="truncate">{u.email}</span>
+                  <StatusChip variant="danger">Banned</StatusChip>
                 </div>
               ))
             )}
-          </CardContent>
-        </Card>
-      </div>
+          </AdminCardContent>
+        </AdminCard>
 
-      {/* Security Events & Audit Log */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Security Events ({data.securityEvents.length})</CardTitle>
-            <CardDescription>Recent auth, rate-limit, and webhook alerts</CardDescription>
-          </CardHeader>
-          <CardContent className="max-h-80 space-y-1.5 overflow-y-auto">
+        <AdminCard>
+          <AdminCardHeader>
+            <div className="flex items-center gap-2">
+              <AdminCardTitle>Security Events</AdminCardTitle>
+              <StatusChip variant="neutral">{data.securityEvents.length}</StatusChip>
+            </div>
+            <AdminCardDescription>
+              Recent auth, rate-limit, and webhook alerts
+            </AdminCardDescription>
+          </AdminCardHeader>
+          <AdminCardContent className="max-h-80 space-y-2 overflow-y-auto">
             {data.securityEvents.length === 0 ? (
-              <p className="py-4 text-center text-xs font-medium text-[#111]/60">
-                No security events recorded.
-              </p>
+              <AdminEmptyState
+                icon={ShieldAlert}
+                title="No security events recorded"
+              />
             ) : (
               data.securityEvents.map((ev) => (
                 <div
                   key={ev.id}
-                  className="flex items-center justify-between rounded-[10px] border border-[#111]/15 px-3 py-2 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E5DDD0] px-3 py-2 text-xs"
                 >
-                  <div>
-                    <Badge
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <StatusChip
                       variant={
                         ev.severity === "high" || ev.severity === "critical"
                           ? "danger"
                           : "warning"
                       }
-                      className="mr-2"
                     >
                       {ev.severity}
-                    </Badge>
-                    <span className="font-bold">{ev.event_type}</span>
-                    {ev.path ? <span className="ml-1 opacity-65">({ev.path})</span> : null}
+                    </StatusChip>
+                    <span className="font-semibold text-[#111] truncate">
+                      {ev.event_type}
+                    </span>
+                    {ev.path ? (
+                      <span className="text-[#111]/60 truncate">({ev.path})</span>
+                    ) : null}
                   </div>
-                  <span className="opacity-60 tabular-nums">
+                  <span className="text-[#111]/55 tabular-nums">
                     {new Date(ev.created_at).toLocaleTimeString()}
                   </span>
                 </div>
               ))
             )}
-          </CardContent>
-        </Card>
+          </AdminCardContent>
+        </AdminCard>
+      </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Audit Log ({data.auditLogs.length})</CardTitle>
-            <CardDescription>Immutable admin action trail</CardDescription>
-          </CardHeader>
-          <CardContent className="max-h-80 space-y-1.5 overflow-y-auto">
-            {data.auditLogs.length === 0 ? (
-              <p className="py-4 text-center text-xs font-medium text-[#111]/60">
-                No audit entries yet.
-              </p>
-            ) : (
-              data.auditLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#111]/15 px-3 py-2 text-xs"
-                >
-                  <div>
-                    <span className="font-bold">{log.action}</span> ·{" "}
-                    <span>{log.actor_email ?? "system"}</span>
-                  </div>
-                  <span className="opacity-65 tabular-nums">
-                    {new Date(log.created_at).toLocaleString()}
+      {/* Audit Log */}
+      <AdminCard>
+        <AdminCardHeader>
+          <div className="flex items-center gap-2">
+            <AdminCardTitle>Audit Log</AdminCardTitle>
+            <StatusChip variant="neutral">{data.auditLogs.length}</StatusChip>
+          </div>
+          <AdminCardDescription>Immutable admin action trail</AdminCardDescription>
+        </AdminCardHeader>
+        <AdminCardContent className="max-h-80 space-y-2 overflow-y-auto">
+          {data.auditLogs.length === 0 ? (
+            <AdminEmptyState title="No audit entries yet" />
+          ) : (
+            data.auditLogs.map((log) => (
+              <div
+                key={log.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E5DDD0] px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold text-[#111]">{log.action}</span>
+                  <span className="text-[#111]/60">
+                    {" "}
+                    · {log.actor_email ?? "system"}
                   </span>
                 </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                <span className="text-[#111]/55 tabular-nums">
+                  {new Date(log.created_at).toLocaleString()}
+                </span>
+              </div>
+            ))
+          )}
+        </AdminCardContent>
+      </AdminCard>
     </div>
   );
 }

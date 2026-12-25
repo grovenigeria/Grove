@@ -210,6 +210,58 @@ export async function GET(req: NextRequest) {
     };
   });
 
+  // Auto-resolve any open reconciliation issues whose linked gift is already confirmed or expired
+  const rawIssues = reconciliationRes.data ?? [];
+  const openGiftIds = Array.from(
+    new Set(
+      rawIssues
+        .filter((i) => !i.resolved && i.gift_id)
+        .map((i) => String(i.gift_id))
+    )
+  );
+  const giftStatusById = new Map<string, string>();
+  if (openGiftIds.length > 0) {
+    const { data: linkedGifts } = await admin
+      .from("gifts")
+      .select("id, status")
+      .in("id", openGiftIds);
+    for (const g of linkedGifts ?? []) {
+      giftStatusById.set(String(g.id), String(g.status));
+    }
+  }
+
+  const autoResolveIds: string[] = [];
+  const reconciliationIssues = rawIssues.map((issue) => {
+    const linkedStatus = issue.gift_id ? giftStatusById.get(String(issue.gift_id)) : undefined;
+    if (
+      !issue.resolved &&
+      (linkedStatus === "confirmed" || linkedStatus === "expired")
+    ) {
+      autoResolveIds.push(String(issue.id));
+      return {
+        ...issue,
+        resolved: true,
+        resolution: linkedStatus === "confirmed" ? "auto_confirmed" : "auto_expired",
+        gift_status: linkedStatus,
+      };
+    }
+    return {
+      ...issue,
+      gift_status: linkedStatus ?? null,
+    };
+  });
+
+  if (autoResolveIds.length > 0) {
+    await admin
+      .from("reconciliation_issues")
+      .update({
+        resolved: true,
+        resolution: "auto_resolved",
+        resolved_at: new Date().toISOString(),
+      })
+      .in("id", autoResolveIds);
+  }
+
   return NextResponse.json({
     role: ctx.role,
     adminEmail: ctx.email,
@@ -220,7 +272,7 @@ export async function GET(req: NextRequest) {
     users: usersRes.data ?? [],
     reports: reportsRes.data ?? [],
     securityEvents: securityRes.data ?? [],
-    reconciliationIssues: reconciliationRes.data ?? [],
+    reconciliationIssues,
     webhookLogs: webhooksRes.data ?? [],
     auditLogs: auditRes.data ?? [],
     presenceActive: presenceActiveRes.data ?? [],
@@ -232,6 +284,17 @@ export async function GET(req: NextRequest) {
   });
 }
 
+const SENSITIVE_ADMIN_ACTIONS = new Set([
+  "reveal_payout_bank",
+  "mark_payout_paid",
+  "mark_payout_rejected",
+  "toggle_tree_frozen",
+  "toggle_user_banned",
+  "refund_gift",
+  "confirm_reconciliation_issue",
+  "ignore_reconciliation_issue",
+]);
+
 export async function PATCH(req: NextRequest) {
   const startedAt = Date.now();
   if (!verifySameOrigin(req)) {
@@ -241,16 +304,6 @@ export async function PATCH(req: NextRequest) {
   const ctx = await requireAdminContext(req);
   if (!ctx) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-
-  if (!ctx.hasRecentReauth) {
-    return NextResponse.json(
-      {
-        error: "Please re-authenticate (within 15 minutes) before performing admin actions.",
-        requiresReauth: true,
-      },
-      { status: 401 }
-    );
   }
 
   const admin = createAdminClient();
@@ -274,6 +327,16 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = parsed.data;
+
+  if (SENSITIVE_ADMIN_ACTIONS.has(body.action) && !ctx.hasRecentReauth) {
+    return NextResponse.json(
+      {
+        error: "Verification code required before performing sensitive admin actions.",
+        requiresReauth: true,
+      },
+      { status: 401 }
+    );
+  }
 
   if (body.action === "reveal_payout_bank") {
     const [{ data: payout }] = await Promise.all([

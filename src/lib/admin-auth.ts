@@ -1,6 +1,6 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getRecentAuthMaxAgeMs, isSecuritySoftMode } from "@/lib/env";
+import { getAdminRecentAuthMaxAgeMs, isSecuritySoftMode } from "@/lib/env";
 import { checkRecentAuth } from "@/lib/recent-auth";
 
 export interface VerifiedAdminContext {
@@ -81,7 +81,7 @@ export async function getVerifiedAdmin(): Promise<VerifiedAdminContext | null> {
   const authCheck = checkRecentAuth({
     user,
     accessToken: sessionRes?.data?.session?.access_token,
-    maxAgeMs: getRecentAuthMaxAgeMs(),
+    maxAgeMs: getAdminRecentAuthMaxAgeMs(),
   });
   const hasRecentReauth = authCheck.ok;
 

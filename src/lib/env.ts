@@ -246,6 +246,12 @@ export function getRecentAuthMaxAgeMs(): number {
   return mins * 60 * 1000;
 }
 
+export function getAdminRecentAuthMaxAgeMs(): number {
+  const raw = Number(process.env.ADMIN_RECENT_AUTH_MINUTES ?? "60");
+  const mins = Number.isFinite(raw) && raw >= 1 && raw <= 1440 ? raw : 60;
+  return mins * 60 * 1000;
+}
+
 export function getPaystackWebhookSecret(): string {
   if (process.env.PAYSTACK_SECRET_KEY) {
     return process.env.PAYSTACK_SECRET_KEY;

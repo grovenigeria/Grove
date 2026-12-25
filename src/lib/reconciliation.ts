@@ -112,8 +112,17 @@ export function isRealSuspiciousPaymentEvent(eventType: string): boolean {
 export function shouldCountReconciliationIssueAsSuspicious(issue: {
   resolved?: boolean;
   issue_type?: string;
+  gift_status?: string | null;
 }): boolean {
   if (issue.resolved) return false;
+  if (
+    issue.gift_status === "pending" ||
+    issue.gift_status === "abandoned" ||
+    issue.gift_status === "confirmed" ||
+    issue.gift_status === "expired"
+  ) {
+    return false;
+  }
   return (
     issue.issue_type === "needs_review" ||
     issue.issue_type === "amount_or_status_mismatch"

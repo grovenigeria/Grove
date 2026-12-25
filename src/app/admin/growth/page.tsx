@@ -1,18 +1,22 @@
 "use client";
 
 import { useMemo } from "react";
+import { AdminPageHeader, useAdminData } from "@/components/admin/AdminShell";
 import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from "recharts";
-import { useAdminData } from "@/components/admin/AdminShell";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+  AdminCard,
+  AdminCardContent,
+  AdminCardDescription,
+  AdminCardHeader,
+  AdminCardTitle,
+  StatusChip,
+} from "@/components/admin/ui";
+import {
+  AdminScrollReveal,
+  AdminStaggerGrid,
+  AdminStaggerItem,
+  CountUpNumber,
+} from "@/components/admin/motion";
+import { GrowthFunnelChart } from "@/components/admin/charts";
 
 export default function AdminGrowthPage() {
   const { data } = useAdminData();
@@ -43,9 +47,7 @@ export default function AdminGrowthPage() {
     return raw.map((step, idx) => {
       const prev = idx > 0 ? raw[idx - 1].count : step.count;
       const dropPct =
-        idx === 0 || prev === 0
-          ? 0
-          : Math.max(0, Math.round(((prev - step.count) / prev) * 100));
+        idx === 0 || prev === 0 ? 0 : Math.max(0, Math.round(((prev - step.count) / prev) * 100));
       return { ...step, dropPct };
     });
   }, [data]);
@@ -54,58 +56,46 @@ export default function AdminGrowthPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl text-[#12372A]">Growth Funnel</h1>
-        <p className="text-xs font-medium text-[#111]/65">
-          Visits → Signups → Trees → First gift → Repeat gifts, with step drop-off.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Growth Funnel"
+        description="Visits → Signups → Trees → First gift → Repeat gifts, with step drop-off."
+      />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <AdminStaggerGrid className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {funnel.map((step, idx) => (
-          <Card key={step.stage}>
-            <CardContent className="p-4">
-              <div className="text-xs font-bold uppercase text-[#111]/60">{step.stage}</div>
-              <div className="mt-1 font-display text-3xl text-[#12372A] tabular-nums">
-                {step.count.toLocaleString()}
-              </div>
-              {idx > 0 && (
-                <div className="mt-2">
-                  <Badge variant={step.dropPct > 60 ? "warning" : "info"}>
-                    {step.dropPct}% drop-off
-                  </Badge>
+          <AdminStaggerItem key={step.stage}>
+            <AdminCard>
+              <AdminCardContent className="p-4">
+                <div className="text-xs font-medium text-[#111]/60">{step.stage}</div>
+                <div className="mt-1 font-display text-2xl text-[#12372A]">
+                  <CountUpNumber value={step.count} />
                 </div>
-              )}
-            </CardContent>
-          </Card>
+                <div className="mt-2">
+                  {idx === 0 ? (
+                    <StatusChip variant="info">Top of funnel</StatusChip>
+                  ) : (
+                    <StatusChip variant={step.dropPct > 60 ? "warning" : "success"}>
+                      -{step.dropPct}% drop
+                    </StatusChip>
+                  )}
+                </div>
+              </AdminCardContent>
+            </AdminCard>
+          </AdminStaggerItem>
         ))}
-      </div>
+      </AdminStaggerGrid>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Funnel Conversion</CardTitle>
-          <CardDescription>Volume across each lifecycle milestone</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={funnel}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e5e5" />
-                <XAxis dataKey="stage" tick={{ fontSize: 12 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Bar
-                  dataKey="count"
-                  fill="#A8D8EA"
-                  stroke="#111"
-                  strokeWidth={2}
-                  radius={[10, 10, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </CardContent>
-      </Card>
+      <AdminScrollReveal>
+        <AdminCard>
+          <AdminCardHeader>
+            <AdminCardTitle>Funnel Conversion</AdminCardTitle>
+            <AdminCardDescription>Step-by-step volume across the selected window</AdminCardDescription>
+          </AdminCardHeader>
+          <AdminCardContent>
+            <GrowthFunnelChart data={funnel} />
+          </AdminCardContent>
+        </AdminCard>
+      </AdminScrollReveal>
     </div>
   );
 }
