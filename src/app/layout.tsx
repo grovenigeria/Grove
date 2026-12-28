@@ -85,9 +85,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${caprasimo.variable} ${figtree.variable} ${gochiHand.variable} h-full antialiased`}
+      className={`${caprasimo.variable} ${figtree.variable} ${gochiHand.variable} antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#FFF6E5] text-[#111]">
+      <body className="min-h-screen flex flex-col bg-[#FFF6E5] text-[#111]">
         <PaymentConfigProvider provider={activePaymentProvider} isTestMode={paymentTestMode}>
           <ToastProvider>
             <SmoothScrollController />

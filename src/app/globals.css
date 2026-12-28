@@ -69,9 +69,12 @@ body {
   font-family: var(--font-body), system-ui, sans-serif;
   font-size: 17px;
   line-height: 1.55;
-  overflow-x: clip;
   scrollbar-width: thin;
   scrollbar-color: #12372A #FFF6E5;
+}
+
+body {
+  overflow-x: clip;
 }
 
 @media (min-width: 768px) {
