@@ -22,6 +22,7 @@ import { ItemIcon } from "./ItemIcon";
 import { BankSelect } from "./ui/bank-select";
 import { MediaUploadField } from "./ui/media-upload-field";
 import { useToast } from "./ToastProvider";
+import { ButtonSpinner, useDelayedPending } from "./ui/skeleton";
 import { LoadErrorCard, OwnerPanelSkeleton } from "./ui/skeletons";
 
 export interface ExtendedOwnerPayload extends OwnerTreePayload {
@@ -140,6 +141,7 @@ export function OwnerPanel({
   }, [onDataSync, onVisibilityChanged, showToast]);
 
   const [sessionExpired, setSessionExpired] = useState(false);
+  const showSkeleton = useDelayedPending(loading, 150);
   const sessionExpiredRef = useRef(false);
   const consecutiveErrorsRef = useRef(0);
 
@@ -1014,7 +1016,11 @@ export function OwnerPanel({
   }
 
   if (loading) {
-    return <OwnerPanelSkeleton onRetry={() => void fetchOwnerData()} />;
+    return showSkeleton ? (
+      <OwnerPanelSkeleton onRetry={() => void fetchOwnerData()} />
+    ) : (
+      <div className="min-h-[320px]" />
+    );
   }
 
   if (loadError) {
@@ -1096,7 +1102,11 @@ export function OwnerPanel({
               disabled={downloading}
               className={`${BTN_PRIMARY} px-4 text-xs`}
             >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              {downloading ? (
+                <ButtonSpinner className="h-3.5 w-3.5" />
+              ) : (
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
               <span>{downloading ? "Exporting..." : "Download snapshot"}</span>
             </button>
           </div>
@@ -1395,7 +1405,8 @@ export function OwnerPanel({
                     disabled={savingBank || !canSaveVerifiedBank(bankState)}
                     className={`${BTN_FOREST} px-5 text-xs`}
                   >
-                    {savingBank ? "Saving..." : "Save Bank Details"}
+                    {savingBank && <ButtonSpinner className="h-3.5 w-3.5" />}
+                    <span>{savingBank ? "Saving..." : "Save Bank Details"}</span>
                   </button>
                   {savedBankVerified && (
                     <button
@@ -1440,9 +1451,12 @@ export function OwnerPanel({
                 }
                 className={`${BTN_PRIMARY} px-5 text-xs`}
               >
-                {payoutLoading
-                  ? "Requesting..."
-                  : `Request Payout (${formatNaira(stats.available_balance_kobo)})`}
+                {payoutLoading && <ButtonSpinner className="h-3.5 w-3.5" />}
+                <span>
+                  {payoutLoading
+                    ? "Requesting..."
+                    : `Request Payout (${formatNaira(stats.available_balance_kobo)})`}
+                </span>
               </button>
             </div>
           </div>
@@ -1899,7 +1913,8 @@ export function OwnerPanel({
                 disabled={savingSettings}
                 className={`${BTN_FOREST} px-6 text-xs`}
               >
-                {savingSettings ? "Saving..." : "Save Page Settings"}
+                {savingSettings && <ButtonSpinner className="h-3.5 w-3.5" />}
+                <span>{savingSettings ? "Saving..." : "Save Page Settings"}</span>
               </button>
             </form>
           </div>

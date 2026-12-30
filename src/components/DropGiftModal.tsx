@@ -11,7 +11,9 @@ import { ItemIcon } from "./ItemIcon";
 import { TurnstileWidget } from "./TurnstileWidget";
 import { triggerHaptic } from "@/lib/haptics";
 import { PaymentBadge, usePaymentTestMode } from "./PaymentBadge";
-import { getDefaultCtaForKind, normalizeQuickPicks } from "@/lib/tree-config";
+import { getDefaultCtaForKind, normalizeQuickPicks, pluralize } from "@/lib/tree-config";
+import { ButtonSpinner } from "./ui/skeleton";
+import { DropGiftModalSkeleton } from "./ui/skeletons";
 
 interface DropGiftModalProps {
   isOpen: boolean;
@@ -31,6 +33,7 @@ interface DropGiftModalProps {
   ctaLabel?: string | null;
   thankYouMessage?: string | null;
   tiers: GiftTier[];
+  loadingConfig?: boolean;
   onDemoGiftConfirmed?: (gift: PublicGift) => void;
 }
 
@@ -52,6 +55,7 @@ export function DropGiftModal({
   ctaLabel,
   thankYouMessage,
   tiers,
+  loadingConfig = false,
   onDemoGiftConfirmed,
 }: DropGiftModalProps) {
   const router = useRouter();
@@ -100,6 +104,17 @@ export function DropGiftModal({
   const feeKobo = Math.round((baseKobo * platformFeePercent) / 100);
   const totalChargeKobo = baseKobo + feeKobo;
   const modalHeading = ctaLabel?.trim() || getDefaultCtaForKind(kind);
+  const itemNamePlural = pluralize(2, (itemName || "Gift box").trim()).toLowerCase();
+
+  // Lock background page scroll while modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
 
   function handleClose() {
     setSuccessGift(null);
@@ -307,14 +322,14 @@ export function DropGiftModal({
             role="dialog"
             aria-modal="true"
             aria-labelledby="drop-gift-title"
-            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[20px] border-[2px] border-[#111] bg-white p-6 text-[#111] shadow-[4px_4px_0_#111] sm:rounded-[20px] sm:p-7"
+            className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-[20px] border-[2px] border-[#111] bg-white text-[#111] shadow-[4px_4px_0_#111] sm:rounded-[20px]"
             initial={{ y: 40, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#111]/10 px-6 pb-4 pt-6 sm:px-7 sm:pt-7">
               <div>
                 <h2 id="drop-gift-title" className="font-display text-2xl">
                   {successGift
@@ -346,8 +361,24 @@ export function DropGiftModal({
               </button>
             </div>
 
-            {vaState ? (
-              <div className="mt-5 space-y-4">
+            {loadingConfig ? (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="scroll-neat min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5 sm:px-7">
+                  <DropGiftModalSkeleton />
+                </div>
+                <div className="shrink-0 space-y-2.5 border-t border-[#111]/15 bg-white px-6 py-4 sm:px-7">
+                  <button
+                    type="button"
+                    disabled
+                    className="nb-btn flex min-h-[54px] w-full items-center justify-center gap-2 bg-[#FF6B35] px-5 py-3 text-base font-bold text-[#111]"
+                  >
+                    <ButtonSpinner />
+                    <span>Loading...</span>
+                  </button>
+                </div>
+              </div>
+            ) : vaState ? (
+              <div className="scroll-neat min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-5 sm:px-7">
                 <p className="text-sm font-bold text-[#111]/80">
                   Pay by bank transfer. Transfer exactly this amount. Payments by VelvPay.
                 </p>
@@ -474,7 +505,7 @@ export function DropGiftModal({
                 )}
               </div>
             ) : successGift ? (
-              <div className="mt-6 space-y-5 text-center">
+              <div className="scroll-neat min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-6 py-6 text-center sm:px-7">
                 <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-[20px] border-[2px] border-[#111] bg-[#FFF6E5]">
                   {mode === "boxes" ? (
                     <GiftBoxSvg quantity={successGift.quantity || 1} size={64} />
@@ -499,7 +530,8 @@ export function DropGiftModal({
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+              <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+                <div className="scroll-neat min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-6 py-5 sm:px-7">
                 {isTestMode && (
                   <div className="rounded-[12px] border-[2px] border-[#111] bg-[#FFE27A] px-3.5 py-2 text-xs font-bold text-[#111]">
                     TEST MODE — Payments use sandbox/test mode and no real money is charged.
@@ -510,7 +542,7 @@ export function DropGiftModal({
                     <div className="mb-2 flex items-center justify-between">
                       <label className="inline-flex items-center gap-1.5 text-sm font-bold">
                         <ItemIcon icon={itemIcon} className="h-4 w-4 text-[#12372A]" />
-                        <span>How many {itemName}?</span>
+                        <span>How many {itemNamePlural}?</span>
                       </label>
                       <span className="text-xs font-semibold text-[#111]/70 tabular-nums">
                         {formatNaira(effectiveBoxPriceKobo)} / unit
@@ -760,17 +792,23 @@ export function DropGiftModal({
                     {error}
                   </div>
                 )}
+                </div>
 
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="nb-btn flex min-h-[54px] w-full items-center justify-center bg-[#FF6B35] px-5 py-3 text-base font-bold text-[#111]"
-                >
-                  {loading ? "Starting checkout..." : `Pay ${formatNaira(totalChargeKobo)}`}
-                </button>
+                <div className="shrink-0 space-y-2.5 border-t border-[#111]/15 bg-white px-6 py-4 sm:px-7">
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="nb-btn flex min-h-[54px] w-full items-center justify-center gap-2 bg-[#FF6B35] px-5 py-3 text-base font-bold text-[#111]"
+                  >
+                    {loading && <ButtonSpinner />}
+                    <span>
+                      {loading ? "Starting checkout..." : `Pay ${formatNaira(totalChargeKobo)}`}
+                    </span>
+                  </button>
 
-                <div className="flex justify-center">
-                  <PaymentBadge tone="light" />
+                  <div className="flex justify-center">
+                    <PaymentBadge tone="light" />
+                  </div>
                 </div>
               </form>
             )}

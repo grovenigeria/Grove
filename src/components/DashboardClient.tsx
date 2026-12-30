@@ -811,7 +811,7 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
                           {copiedSnippet === "html" ? "Copied!" : "Copy HTML"}
                         </button>
                       </div>
-                      <pre className="overflow-x-auto rounded-[10px] border border-[#111]/15 bg-[#FAF6EE] p-3 text-[11px] font-mono text-[#111]">
+                      <pre className="scroll-neat overflow-x-auto rounded-[10px] border border-[#111]/15 bg-[#FAF6EE] p-3 text-[11px] font-mono text-[#111]">
                         {htmlSnippet}
                       </pre>
                     </div>
@@ -834,7 +834,7 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
                           {copiedSnippet === "md" ? "Copied!" : "Copy Markdown"}
                         </button>
                       </div>
-                      <pre className="overflow-x-auto rounded-[10px] border border-[#111]/15 bg-[#FAF6EE] p-3 text-[11px] font-mono text-[#111]">
+                      <pre className="scroll-neat overflow-x-auto rounded-[10px] border border-[#111]/15 bg-[#FAF6EE] p-3 text-[11px] font-mono text-[#111]">
                         {mdSnippet}
                       </pre>
                     </div>

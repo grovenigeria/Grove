@@ -109,7 +109,7 @@ export default function FaqPage() {
           </h1>
 
           {/* Sticky Category Tabs */}
-          <div className="sticky top-[70px] z-30 mt-8 flex gap-2 overflow-x-auto bg-[#FFF6E5] py-3">
+          <div className="scroll-neat sticky top-[70px] z-30 mt-8 flex gap-2 overflow-x-auto bg-[#FFF6E5] py-3">
             {FAQ_GROUPS.map((g) => (
               <button
                 key={g.id}

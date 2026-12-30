@@ -61,7 +61,7 @@ export function SheetContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(
-          "fixed inset-y-0 z-50 flex w-[86vw] max-w-[400px] flex-col border-[#111] bg-[#FFF6E5] p-5 text-[#111] shadow-[6px_6px_0_#111] focus:outline-none overflow-y-auto",
+          "scroll-neat fixed inset-y-0 z-50 flex w-[86vw] max-w-[400px] flex-col border-[#111] bg-[#FFF6E5] p-5 text-[#111] shadow-[6px_6px_0_#111] focus:outline-none overflow-y-auto",
           side === "left" ? "left-0 border-r-[2.5px]" : "right-0 border-l-[2.5px]",
           className
         )}

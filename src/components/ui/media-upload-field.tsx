@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2, RefreshCw, Trash2, Check } from "lucide-react";
+import { ButtonSpinner, Skeleton } from "./skeleton";
 
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -73,6 +74,7 @@ export function MediaUploadField({
   const objectUrlRef = useRef<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(currentUrl ?? null);
   const [uploading, setUploading] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -206,15 +208,25 @@ export function MediaUploadField({
                 : "h-20 w-20 rounded-full"
             }`}
           >
+            {!imgLoaded && (
+              <Skeleton
+                variant={variant === "cover" ? "block" : "circle"}
+                className="absolute inset-0 h-full w-full border-0"
+              />
+            )}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={previewUrl}
               alt={`${label} preview`}
-              className="h-full w-full object-cover"
+              onLoad={() => setImgLoaded(true)}
+              className={`h-full w-full object-cover transition-opacity duration-200 ${
+                imgLoaded ? "opacity-100" : "opacity-0"
+              }`}
             />
             {uploading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-[#111]/45 text-white">
-                <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" />
+              <div className="absolute inset-0 flex items-center justify-center gap-1.5 bg-[#111]/45 text-xs font-bold text-white">
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                <span>Uploading...</span>
               </div>
             )}
           </div>
@@ -261,7 +273,7 @@ export function MediaUploadField({
           }`}
         >
           {uploading ? (
-            <Loader2 className="h-5 w-5 animate-spin text-[#12372A]" />
+            <ButtonSpinner className="h-5 w-5 text-[#12372A]" />
           ) : (
             <ImagePlus className="h-5 w-5 text-[#12372A]" aria-hidden="true" />
           )}

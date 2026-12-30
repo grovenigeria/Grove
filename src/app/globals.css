@@ -69,8 +69,6 @@ body {
   font-family: var(--font-body), system-ui, sans-serif;
   font-size: 17px;
   line-height: 1.55;
-  scrollbar-width: thin;
-  scrollbar-color: #12372A #FFF6E5;
 }
 
 body {
@@ -84,24 +82,82 @@ body {
   }
 }
 
-/* Custom Grove Scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+/* Custom Grove Scrollbar (fine pointer / desktop only; mobile keeps native overlay scrollbars) */
+@media (pointer: fine) {
+  html,
+  body {
+    scrollbar-width: thin;
+    scrollbar-color: #12372A transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #12372A;
+    border-radius: 999px;
+    border: 2px solid #FFF6E5;
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #0B241B;
+  }
+
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 }
 
-::-webkit-scrollbar-track {
-  background: #FFF6E5;
+/* Reusable neat scrollbar for inner scroll containers */
+.scroll-neat {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 
-::-webkit-scrollbar-thumb {
-  background: #12372A;
-  border-radius: 9999px;
-  border: 2px solid #FFF6E5;
-}
+@media (pointer: fine) {
+  .scroll-neat {
+    scrollbar-width: thin;
+    scrollbar-color: #12372A transparent;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #FF6B35;
+  .scroll-neat::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .scroll-neat::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .scroll-neat::-webkit-scrollbar-thumb {
+    background-color: #12372A;
+    border-radius: 999px;
+    border: 2px solid #FFF6E5;
+    background-clip: padding-box;
+  }
+
+  .scroll-neat::-webkit-scrollbar-thumb:hover {
+    background-color: #0B241B;
+  }
+
+  .scroll-neat::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  .scroll-neat::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 }
 
 /* Hide scrollbars inside rounded sheets & horizontal strips while keeping scrollability */
@@ -447,6 +503,6 @@ button,
     rgba(255, 255, 255, 0.55) 50%,
     transparent 100%
   );
-  animation: grove-shimmer-slide 1.5s ease-in-out infinite;
+  animation: grove-shimmer-slide 1.4s ease-in-out infinite;
   pointer-events: none;
 }

@@ -115,7 +115,7 @@ export function BankSelect({ value, onChange, id = "bank-select" }: BankSelectPr
           <ul
             role="listbox"
             aria-label="Nigerian banks and fintechs"
-            className="max-h-60 overflow-y-auto space-y-1"
+            className="scroll-neat max-h-60 overflow-y-auto space-y-1"
           >
             {filtered.length === 0 ? (
               <li className="px-3 py-2 text-xs font-medium text-[#111]/60">

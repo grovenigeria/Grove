@@ -145,7 +145,7 @@ export default function TreeAnchorsClient() {
               </button>
             </div>
 
-            <pre className="max-h-[460px] overflow-auto rounded-[16px] border-[2px] border-[#111] bg-white p-4 text-xs">
+            <pre className="scroll-neat max-h-[460px] overflow-auto rounded-[16px] border-[2px] border-[#111] bg-white p-4 text-xs">
               {JSON.stringify(data, null, 2)}
             </pre>
           </div>

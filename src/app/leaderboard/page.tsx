@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { useDelayedPending } from "@/components/ui/skeleton";
 import { LeaderboardSkeleton, LoadErrorCard } from "@/components/ui/skeletons";
 
 interface TreeRow {
@@ -16,6 +17,7 @@ interface TreeRow {
 export default function LeaderboardPage() {
   const [trees, setTrees] = useState<TreeRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const showSkeleton = useDelayedPending(loading, 150);
   const [error, setError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -77,7 +79,7 @@ export default function LeaderboardPage() {
             />
           </div>
         ) : loading ? (
-          <LeaderboardSkeleton onRetry={retry} />
+          showSkeleton ? <LeaderboardSkeleton onRetry={retry} /> : <div className="mt-8 min-h-[420px]" />
         ) : (
         <div className="mt-8">
           <section className="rounded-[20px] border-[2.5px] border-[#111] bg-white p-6 shadow-[4px_4px_0_#111]">
