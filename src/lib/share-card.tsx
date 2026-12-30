@@ -8,7 +8,8 @@ import {
   getNextGrowthStage,
 } from "@/lib/growth";
 import { computeDeterministicOrnamentPlacements } from "@/lib/tree-placement";
-import type { PublicGift, PublicTreePayload, TreePurpose } from "@/lib/types";
+import type { PublicGift, PublicTreePayload, TreeKind, TreePurpose } from "@/lib/types";
+import { resolveTreeCta } from "@/lib/tree-config";
 
 export type ShareCardFormat = "og" | "story" | "square";
 
@@ -19,6 +20,27 @@ export const SHARE_CARD_FORMATS: Record<
   og: { width: 1200, height: 630 },
   story: { width: 1080, height: 1920 },
   square: { width: 1080, height: 1080 },
+};
+
+const KIND_BADGES: Record<TreeKind, string> = {
+  gift: "GIFT GROVE",
+  support: "SUPPORT GROVE",
+  fundraiser: "FUNDRAISER GROVE",
+};
+
+const KIND_FALLBACK_WISH: Record<TreeKind, { empty: string; nonEmpty: string }> = {
+  gift: {
+    empty: "Be the first to drop a gift box",
+    nonEmpty: "Drop a gift box & leave a note",
+  },
+  support: {
+    empty: "Be the first to show support",
+    nonEmpty: "Support & leave a note",
+  },
+  fundraiser: {
+    empty: "Be the first to contribute",
+    nonEmpty: "Contribute & leave a note",
+  },
 };
 
 const PURPOSE_BADGES: Record<TreePurpose, string> = {
@@ -480,7 +502,15 @@ export async function renderTreeShareCard(params: {
   const stage = getGrowthStage(payload.totalBoxes);
   const nextStage = getNextGrowthStage(payload.totalBoxes);
   const stageBadge = `STAGE ${stage.stageNumber}: ${stage.name}`;
-  const purposeLabel = PURPOSE_BADGES[payload.tree.purpose] ?? "GIFT GROVE";
+  const treeKind: TreeKind =
+    payload.tree.kind === "support" || payload.tree.kind === "fundraiser"
+      ? payload.tree.kind
+      : "gift";
+  const purposeLabel =
+    treeKind !== "gift"
+      ? KIND_BADGES[treeKind]
+      : PURPOSE_BADGES[payload.tree.purpose] ?? "GIFT GROVE";
+  const ctaText = resolveTreeCta(treeKind, payload.tree.cta_label).toUpperCase();
   const boxStat = formatBoxCount(payload.totalBoxes);
   const urlPath = `grove.ng/${payload.tree.slug}`;
 
@@ -512,8 +542,8 @@ export async function renderTreeShareCard(params: {
   );
   const fallbackWish =
     payload.totalBoxes === 0
-      ? "Be the first to drop a gift box"
-      : "Drop a gift box & leave a wish";
+      ? KIND_FALLBACK_WISH[treeKind].empty
+      : KIND_FALLBACK_WISH[treeKind].nonEmpty;
 
   const stageDataUri = await getPngDataUri(`tree/stage-${stage.stageNumber}.webp`, 900);
   const ornUris = await Promise.all(
@@ -853,7 +883,7 @@ export async function renderTreeShareCard(params: {
                       lineHeight: 1.05,
                     }}
                   >
-                    DROP A GIFT BOX
+                    {ctaText}
                   </span>
                   <span
                     style={{
@@ -1246,7 +1276,7 @@ export async function renderTreeShareCard(params: {
                       lineHeight: 1.05,
                     }}
                   >
-                    DROP A GIFT BOX
+                    {ctaText}
                   </span>
                   <span
                     style={{
@@ -1631,7 +1661,7 @@ export async function renderTreeShareCard(params: {
                 lineHeight: 1.05,
               }}
             >
-              DROP A GIFT BOX
+              {ctaText}
             </span>
             <span
               style={{

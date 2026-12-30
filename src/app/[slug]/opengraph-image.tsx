@@ -5,7 +5,7 @@ import {
   renderTreeShareCard,
 } from "@/lib/share-card";
 
-export const alt = "Grove - Send a gift they can see";
+export const alt = "Grove — Collect gifts, donations and contributions with one link";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 

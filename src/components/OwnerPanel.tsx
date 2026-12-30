@@ -20,6 +20,7 @@ import { SAFE_ITEM_ICONS, TREE_KINDS } from "@/lib/tree-config";
 import { buildCsv } from "@/lib/csv";
 import { ItemIcon } from "./ItemIcon";
 import { BankSelect } from "./ui/bank-select";
+import { MediaUploadField } from "./ui/media-upload-field";
 import { useToast } from "./ToastProvider";
 import { LoadErrorCard, OwnerPanelSkeleton } from "./ui/skeletons";
 
@@ -57,14 +58,14 @@ interface OwnerPanelProps {
 }
 
 const PRIMARY_CARD =
-  "rounded-[14px] border-[1.5px] border-[#111] bg-white shadow-[3px_3px_0_#111]";
+  "rounded-[16px] border-[2px] border-[#111] bg-white shadow-[3px_3px_0_#111]";
 const SECONDARY_SURFACE =
-  "rounded-[14px] border border-[#111]/20 bg-[#FFF6E5]/65";
+  "rounded-[14px] border-[1.5px] border-[#111] bg-[#FFF6E5]/80";
 const BTN_BASE =
   "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[14px] font-body font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12372A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFF6E5] disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
-const BTN_PRIMARY = `${BTN_BASE} border-[1.5px] border-[#111] bg-[#FF6B35] text-[#111] shadow-[3px_3px_0_#111] hover:bg-[#ff7b4d] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
-const BTN_FOREST = `${BTN_BASE} border-[1.5px] border-[#111] bg-[#12372A] text-[#FFF6E5] shadow-[3px_3px_0_#111] hover:bg-[#174636] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
-const BTN_SECONDARY = `${BTN_BASE} border border-[#111]/25 bg-white text-[#111] hover:bg-[#FAF6EE] active:translate-y-[1px]`;
+const BTN_PRIMARY = `${BTN_BASE} border-[2px] border-[#111] bg-[#FF6B35] text-[#111] shadow-[3px_3px_0_#111] hover:bg-[#ff7b4d] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
+const BTN_FOREST = `${BTN_BASE} border-[2px] border-[#111] bg-[#12372A] text-[#FFF6E5] shadow-[3px_3px_0_#111] hover:bg-[#174636] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
+const BTN_SECONDARY = `${BTN_BASE} border-[2px] border-[#111] bg-white text-[#111] shadow-[2px_2px_0_#111] hover:bg-[#FAF6EE] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none`;
 
 export function OwnerPanel({
   slug,
@@ -103,8 +104,9 @@ export function OwnerPanel({
   const [editCtaLabel, setEditCtaLabel] = useState("");
   const [editThankYou, setEditThankYou] = useState("");
   const [editAskName, setEditAskName] = useState<ContributorNamePolicy>("optional");
-  const [uploadingMedia, setUploadingMedia] = useState<"cover" | "avatar" | null>(null);
+  const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved">("idle");
   const settingsInitializedRef = useRef(false);
+  const dirtySettingsRef = useRef(false);
 
   // Bank settings state
   const [bankState, setBankState] = useState<BankVerificationState>({
@@ -115,17 +117,48 @@ export function OwnerPanel({
   });
   const [savedBankName, setSavedBankName] = useState<string>("");
   const [savedBankVerified, setSavedBankVerified] = useState(false);
-  const [savedAccountLast4, setSavedAccountLast4] = useState("");
-  const [savedAccountName, setSavedAccountName] = useState("");
   const [editingBank, setEditingBank] = useState(false);
   const [savingBank, setSavingBank] = useState(false);
   const [bankError, setBankError] = useState<string | null>(null);
   const [resolvingBank, setResolvingBank] = useState(false);
 
   const knownConfirmedGiftIdsRef = useRef<Set<string> | null>(null);
+  const bankSummaryRef = useRef<OwnerBankSummary>({
+    verified: false,
+    bankName: "",
+    last4: "",
+    accountName: "",
+  });
+  const onDataSyncRef = useRef(onDataSync);
+  const onVisibilityChangedRef = useRef(onVisibilityChanged);
+  const showToastRef = useRef(showToast);
+
+  useEffect(() => {
+    onDataSyncRef.current = onDataSync;
+    onVisibilityChangedRef.current = onVisibilityChanged;
+    showToastRef.current = showToast;
+  }, [onDataSync, onVisibilityChanged, showToast]);
+
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const sessionExpiredRef = useRef(false);
+  const consecutiveErrorsRef = useRef(0);
 
   const fetchOwnerData = useCallback(
-    async (options?: { silent?: boolean; notifyNewGift?: boolean }) => {
+    async (options?: { silent?: boolean; notifyNewGift?: boolean }): Promise<boolean> => {
+      if (sessionExpiredRef.current) return false;
+
+      // Never fetch/poll while signed out
+      const supabase = createClient();
+      if (supabase) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData?.session) {
+          sessionExpiredRef.current = true;
+          setSessionExpired(true);
+          setLoading(false);
+          return false;
+        }
+      }
+
       if (!options?.silent) {
         setLoading(true);
       }
@@ -135,10 +168,26 @@ export function OwnerPanel({
           fetch(`/api/trees/${slug}/owner`, { cache: "no-store" }),
           fetch("/api/payouts/settings", { cache: "no-store" }),
         ]);
-        if (!ownerRes.ok) {
-          if (!options?.silent) setLoadError(true);
-          return;
+
+        if (ownerRes.status === 401 || bankRes.status === 401) {
+          sessionExpiredRef.current = true;
+          setSessionExpired(true);
+          setLoading(false);
+          if (typeof window !== "undefined") {
+            const redirectTo = encodeURIComponent(
+              window.location.pathname + window.location.search
+            );
+            router.replace(`/login?redirectTo=${redirectTo}`);
+          }
+          return false;
         }
+
+        if (!ownerRes.ok) {
+          consecutiveErrorsRef.current += 1;
+          if (!options?.silent) setLoadError(true);
+          return false;
+        }
+        consecutiveErrorsRef.current = 0;
         const json: ExtendedOwnerPayload = await ownerRes.json();
 
         // Detect newly confirmed gifts after initial load
@@ -153,7 +202,7 @@ export function OwnerPanel({
             }
           }
           if (newlyAdded.length > 0) {
-            showToast("New gift received", "success");
+            showToastRef.current("New gift received", "success");
             setHighlightedGiftIds((prev) => {
               const next = new Set(prev);
               for (const id of newlyAdded) next.add(id);
@@ -170,12 +219,7 @@ export function OwnerPanel({
         }
         knownConfirmedGiftIdsRef.current = currentConfirmedIds;
 
-        let nextBankSummary: OwnerBankSummary = {
-          verified: savedBankVerified,
-          bankName: savedBankName,
-          last4: savedAccountLast4,
-          accountName: savedAccountName,
-        };
+        let nextBankSummary: OwnerBankSummary = bankSummaryRef.current;
 
         if (bankRes.ok) {
           const b = await bankRes.json();
@@ -195,8 +239,6 @@ export function OwnerPanel({
 
             setSavedBankVerified(verified);
             setSavedBankName(resolvedBankName);
-            setSavedAccountLast4(last4);
-            setSavedAccountName(acctName);
 
             nextBankSummary = {
               verified,
@@ -204,6 +246,7 @@ export function OwnerPanel({
               last4,
               accountName: acctName,
             };
+            bankSummaryRef.current = nextBankSummary;
 
             setBankState((prev) =>
               prev.bankCode || prev.accountNumber
@@ -241,22 +284,17 @@ export function OwnerPanel({
           setEditThankYou(json.tree.thank_you_message ?? "");
           setEditAskName(json.tree.ask_contributor_name ?? "optional");
         }
-        onDataSync?.(json, nextBankSummary, newlyAdded);
+        onDataSyncRef.current?.(json, nextBankSummary, newlyAdded);
+        return true;
       } catch {
+        consecutiveErrorsRef.current += 1;
         if (!options?.silent) setLoadError(true);
+        return false;
       } finally {
         if (!options?.silent) setLoading(false);
       }
     },
-    [
-      onDataSync,
-      savedAccountLast4,
-      savedAccountName,
-      savedBankName,
-      savedBankVerified,
-      showToast,
-      slug,
-    ]
+    [router, slug]
   );
 
   useEffect(() => {
@@ -265,30 +303,47 @@ export function OwnerPanel({
     });
   }, [fetchOwnerData]);
 
-  // Live updates via Supabase Realtime for the owner's tree + 20s fallback poll
+  // Live updates via Supabase Realtime for the owner's tree + >=15s fallback poll with backoff
   const treeId = data?.tree.id;
   useEffect(() => {
-    if (!treeId) return;
+    if (!treeId || sessionExpired) return;
     const supabase = createClient();
-    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
 
-    function startFallbackPolling() {
-      if (fallbackTimer) return;
-      fallbackTimer = setInterval(() => {
-        void fetchOwnerData({ silent: true, notifyNewGift: true });
-      }, 20_000);
+    function scheduleNextPoll() {
+      if (cancelled || sessionExpiredRef.current || fallbackTimer) return;
+      const errors = consecutiveErrorsRef.current;
+      const delayMs = Math.min(120_000, 20_000 * Math.pow(2, errors));
+      fallbackTimer = setTimeout(async () => {
+        fallbackTimer = null;
+        if (cancelled || sessionExpiredRef.current) return;
+        await fetchOwnerData({ silent: true, notifyNewGift: true });
+        scheduleNextPoll();
+      }, delayMs);
     }
 
     function stopFallbackPolling() {
       if (!fallbackTimer) return;
-      clearInterval(fallbackTimer);
+      clearTimeout(fallbackTimer);
       fallbackTimer = null;
     }
 
     if (!supabase) {
-      startFallbackPolling();
-      return () => stopFallbackPolling();
+      scheduleNextPoll();
+      return () => {
+        cancelled = true;
+        stopFallbackPolling();
+      };
     }
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((_ev, session) => {
+      if (!session) {
+        sessionExpiredRef.current = true;
+        setSessionExpired(true);
+        stopFallbackPolling();
+      }
+    });
 
     const channel = supabase
       .channel(`owner-tree-${treeId}`)
@@ -302,7 +357,7 @@ export function OwnerPanel({
         },
         () => {
           void fetchOwnerData({ silent: true, notifyNewGift: true });
-          onVisibilityChanged();
+          onVisibilityChangedRef.current();
         }
       )
       .on(
@@ -325,15 +380,17 @@ export function OwnerPanel({
           status === "TIMED_OUT" ||
           status === "CLOSED"
         ) {
-          startFallbackPolling();
+          scheduleNextPoll();
         }
       });
 
     return () => {
+      cancelled = true;
       stopFallbackPolling();
+      authSub.subscription.unsubscribe();
       void supabase.removeChannel(channel);
     };
-  }, [fetchOwnerData, onVisibilityChanged, treeId]);
+  }, [fetchOwnerData, sessionExpired, treeId]);
 
   async function handleCopyLink() {
     if (onCopyLink) {
@@ -368,42 +425,94 @@ export function OwnerPanel({
   }
 
   async function handleToggleHide(giftId: string, currentlyHidden: boolean) {
-    const res = await fetch(`/api/trees/${slug}/owner`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "toggle_gift_hidden",
-        giftId,
-        isHidden: !currentlyHidden,
-      }),
-    });
-    if (res.ok) {
-      showToast(currentlyHidden ? "Ornament visible again." : "Ornament hidden.", "info");
-      await fetchOwnerData({ silent: true });
-      onVisibilityChanged();
+    const nextHidden = !currentlyHidden;
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            gifts: prev.gifts.map((g) =>
+              g.id === giftId ? { ...g, is_hidden: nextHidden } : g
+            ),
+          }
+        : prev
+    );
+    try {
+      const res = await fetch(`/api/trees/${slug}/owner`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle_gift_hidden",
+          giftId,
+          isHidden: nextHidden,
+        }),
+      });
+      if (res.ok) {
+        showToast(nextHidden ? "Ornament hidden." : "Ornament visible again.", "info");
+        onVisibilityChanged();
+        return;
+      }
+    } catch {
+      // fall through to rollback
     }
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            gifts: prev.gifts.map((g) =>
+              g.id === giftId ? { ...g, is_hidden: currentlyHidden } : g
+            ),
+          }
+        : prev
+    );
+    showToast("Could not update ornament visibility.", "error");
   }
 
   async function handleToggleWallApproved(giftId: string, currentlyApproved: boolean) {
-    const res = await fetch(`/api/trees/${slug}/owner`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "toggle_wall_approved",
-        giftId,
-        wallApproved: !currentlyApproved,
-      }),
-    });
-    if (res.ok) {
-      showToast(
-        currentlyApproved
-          ? "Removed from public supporters wall."
-          : "Approved for public supporters wall.",
-        "info"
-      );
-      await fetchOwnerData({ silent: true });
-      onVisibilityChanged();
+    const nextApproved = !currentlyApproved;
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            gifts: prev.gifts.map((g) =>
+              g.id === giftId ? { ...g, wall_approved: nextApproved } : g
+            ),
+          }
+        : prev
+    );
+    try {
+      const res = await fetch(`/api/trees/${slug}/owner`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle_wall_approved",
+          giftId,
+          wallApproved: nextApproved,
+        }),
+      });
+      if (res.ok) {
+        showToast(
+          nextApproved
+            ? "Approved for public supporters wall."
+            : "Removed from public supporters wall.",
+          "info"
+        );
+        onVisibilityChanged();
+        return;
+      }
+    } catch {
+      // fall through to rollback
     }
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            gifts: prev.gifts.map((g) =>
+              g.id === giftId ? { ...g, wall_approved: currentlyApproved } : g
+            ),
+          }
+        : prev
+    );
+    showToast("Could not update supporters wall.", "error");
   }
 
   function handleExportGiftsCsv() {
@@ -437,182 +546,327 @@ export function OwnerPanel({
     showToast("CSV exported!", "success");
   }
 
-  async function handleUploadMedia(kind: "cover" | "avatar", file: File | null) {
-    if (!file) return;
-    setUploadingMedia(kind);
+  async function handleUploadMediaFile(
+    kind: "cover" | "avatar",
+    file: File
+  ): Promise<string | null> {
+    const form = new FormData();
+    form.append("kind", kind);
+    form.append("file", file);
+    const res = await fetch(`/api/trees/${slug}/media`, {
+      method: "POST",
+      body: form,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.url) {
+      const msg = json.error || "Could not upload image.";
+      showToast(msg, "error");
+      throw new Error(msg);
+    }
+    const uploadedUrl = String(json.url);
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            tree: {
+              ...prev.tree,
+              ...(kind === "cover"
+                ? { cover_image_url: uploadedUrl }
+                : { avatar_url: uploadedUrl }),
+            },
+          }
+        : prev
+    );
+    showToast(
+      kind === "cover" ? "Cover image updated." : "Avatar updated.",
+      "success"
+    );
+    onVisibilityChanged();
+    return uploadedUrl;
+  }
+
+  async function handleRemoveMedia(kind: "cover" | "avatar"): Promise<boolean> {
+    const previousUrl =
+      kind === "cover"
+        ? data?.tree.cover_image_url ?? null
+        : data?.tree.avatar_url ?? null;
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            tree: {
+              ...prev.tree,
+              ...(kind === "cover"
+                ? { cover_image_url: null }
+                : { avatar_url: null }),
+            },
+          }
+        : prev
+    );
     try {
-      const form = new FormData();
-      form.append("kind", kind);
-      form.append("file", file);
-      const res = await fetch(`/api/trees/${slug}/media`, {
-        method: "POST",
-        body: form,
+      const res = await fetch(`/api/trees/${slug}/owner`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          kind === "cover" ? { cover_image_url: null } : { avatar_url: null }
+        ),
       });
-      const json = await res.json().catch(() => ({}));
       if (res.ok) {
         showToast(
-          kind === "cover" ? "Cover image updated." : "Avatar updated.",
-          "success"
+          kind === "cover" ? "Cover image removed." : "Avatar removed.",
+          "info"
         );
-        await fetchOwnerData({ silent: true });
         onVisibilityChanged();
-      } else {
-        showToast(json.error || "Could not upload image.", "error");
+        return true;
       }
-    } finally {
-      setUploadingMedia(null);
+    } catch {
+      // fall through to rollback
     }
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            tree: {
+              ...prev.tree,
+              ...(kind === "cover"
+                ? { cover_image_url: previousUrl }
+                : { avatar_url: previousUrl }),
+            },
+          }
+        : prev
+    );
+    showToast("Could not remove image.", "error");
+    return false;
   }
 
-  async function handleToggleAmountsPublic() {
+  async function toggleTreeBooleanField(
+    field:
+      | "is_amounts_public"
+      | "include_wishes_on_share"
+      | "show_on_leaderboard"
+      | "show_public_wall"
+      | "show_goal_progress",
+    next: boolean,
+    onMsg: string,
+    offMsg: string
+  ) {
     if (!data) return;
-    const next = !data.tree.is_amounts_public;
-    const res = await fetch(`/api/trees/${slug}/owner`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ is_amounts_public: next }),
-    });
-    if (res.ok) {
-      showToast(
-        next ? "Gift amounts are now public." : "Gift amounts are now private.",
-        "info"
-      );
-      await fetchOwnerData({ silent: true });
-      onVisibilityChanged();
+    const prevValue = data.tree[field];
+    setData((prev) =>
+      prev ? { ...prev, tree: { ...prev.tree, [field]: next } } : prev
+    );
+    try {
+      const res = await fetch(`/api/trees/${slug}/owner`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [field]: next }),
+      });
+      if (res.ok) {
+        showToast(next ? onMsg : offMsg, "info");
+        onVisibilityChanged();
+        return;
+      }
+    } catch {
+      // fall through to rollback
     }
+    setData((prev) =>
+      prev ? { ...prev, tree: { ...prev.tree, [field]: prevValue } } : prev
+    );
+    showToast("Could not update setting. Please try again.", "error");
   }
 
-  async function handleToggleIncludeWishesOnShare() {
+  function handleToggleAmountsPublic() {
     if (!data) return;
-    const next = !Boolean(data.tree.include_wishes_on_share);
-    const res = await fetch(`/api/trees/${slug}/owner`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ include_wishes_on_share: next }),
-    });
-    if (res.ok) {
-      showToast(
-        next
-          ? "Public wishes will appear on share cards."
-          : "Wishes hidden from share cards.",
-        "info"
-      );
-      await fetchOwnerData({ silent: true });
-      onVisibilityChanged();
-    }
+    void toggleTreeBooleanField(
+      "is_amounts_public",
+      !data.tree.is_amounts_public,
+      "Gift amounts are now public.",
+      "Gift amounts are now private."
+    );
   }
 
-  async function handleToggleShowOnLeaderboard() {
+  function handleToggleIncludeWishesOnShare() {
     if (!data) return;
-    const next = !(data.tree.show_on_leaderboard ?? true);
-    const res = await fetch(`/api/trees/${slug}/owner`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ show_on_leaderboard: next }),
-    });
-    if (res.ok) {
-      showToast(
-        next
-          ? "Your tree is visible on the Top Trees board."
-          : "Your tree is hidden from the Top Trees board.",
-        "info"
-      );
-      await fetchOwnerData({ silent: true });
-      onVisibilityChanged();
-    }
+    void toggleTreeBooleanField(
+      "include_wishes_on_share",
+      !Boolean(data.tree.include_wishes_on_share),
+      "Public wishes will appear on share cards.",
+      "Wishes hidden from share cards."
+    );
   }
 
-  async function handleTogglePublicWall() {
+  function handleToggleShowOnLeaderboard() {
     if (!data) return;
-    const next = !Boolean(data.tree.show_public_wall);
-    const res = await fetch(`/api/trees/${slug}/owner`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ show_public_wall: next }),
-    });
-    if (res.ok) {
-      showToast(
-        next
-          ? "Public wall of supporters is enabled."
-          : "Public wall of supporters is hidden.",
-        "info"
-      );
-      await fetchOwnerData({ silent: true });
-      onVisibilityChanged();
-    }
+    void toggleTreeBooleanField(
+      "show_on_leaderboard",
+      !(data.tree.show_on_leaderboard ?? true),
+      "Your tree is visible on the Top Trees board.",
+      "Your tree is hidden from the Top Trees board."
+    );
   }
 
-  async function handleToggleGoalProgress() {
+  function handleTogglePublicWall() {
     if (!data) return;
-    const next = !Boolean(data.tree.show_goal_progress);
-    const res = await fetch(`/api/trees/${slug}/owner`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ show_goal_progress: next }),
-    });
-    if (res.ok) {
-      showToast(
-        next ? "Goal progress bar is now public." : "Goal progress bar hidden.",
-        "info"
-      );
-      await fetchOwnerData({ silent: true });
-      onVisibilityChanged();
-    }
+    void toggleTreeBooleanField(
+      "show_public_wall",
+      !Boolean(data.tree.show_public_wall),
+      "Public wall of supporters is enabled.",
+      "Public wall of supporters is hidden."
+    );
   }
+
+  function handleToggleGoalProgress() {
+    if (!data) return;
+    void toggleTreeBooleanField(
+      "show_goal_progress",
+      !Boolean(data.tree.show_goal_progress),
+      "Goal progress bar is now public.",
+      "Goal progress bar hidden."
+    );
+  }
+
+  const markSettingsDirty = useCallback(() => {
+    dirtySettingsRef.current = true;
+    setAutosaveStatus("idle");
+  }, []);
+
+  const persistTreeDetails = useCallback(
+    async (options?: { autosave?: boolean }) => {
+      if (
+        (editKind === "support" || editKind === "fundraiser") &&
+        editDescription.trim().length < 40
+      ) {
+        if (!options?.autosave) {
+          showToastRef.current(
+            "Support and fundraiser pages require a description of at least 40 characters.",
+            "error"
+          );
+        }
+        return;
+      }
+
+      const parsedQuickPicks = editQuickPicksText
+        .split(",")
+        .map((s) => Math.floor(Number(s.trim())))
+        .filter((n) => Number.isFinite(n) && n >= 1);
+
+      const parsedGoalKobo = editGoalNaira.trim()
+        ? Math.round(Number(editGoalNaira) * 100)
+        : null;
+
+      const boxPriceKobo = Math.round(Number(editUnitPriceNaira) * 100);
+      const quickPicks = parsedQuickPicks.length > 0 ? parsedQuickPicks : [1, 3, 5, 10];
+      const deadlineIso = editDeadlineDate
+        ? new Date(`${editDeadlineDate}T23:59:59.000Z`).toISOString()
+        : null;
+
+      if (options?.autosave) {
+        setAutosaveStatus("saving");
+      } else {
+        setSavingSettings(true);
+      }
+
+      try {
+        const tRes = await fetch(`/api/trees/${slug}/owner`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: editTitle,
+            kind: editKind,
+            description: editDescription.trim() || null,
+            item_name: editItemName.trim() || "Gift box",
+            item_icon: editItemIcon,
+            box_price_kobo: boxPriceKobo,
+            quick_picks: quickPicks,
+            allow_custom_amount: editAllowCustomAmount,
+            goal_amount_kobo: parsedGoalKobo,
+            deadline_at: deadlineIso,
+            cta_label: editCtaLabel.trim() || null,
+            thank_you_message: editThankYou.trim() || null,
+            ask_contributor_name: editAskName,
+          }),
+        });
+        const json = await tRes.json().catch(() => ({}));
+        if (tRes.ok) {
+          dirtySettingsRef.current = false;
+          setData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  tree: {
+                    ...prev.tree,
+                    title: editTitle,
+                    kind: editKind,
+                    description: editDescription.trim() || null,
+                    item_name: editItemName.trim() || "Gift box",
+                    item_icon: editItemIcon,
+                    box_price_kobo: boxPriceKobo,
+                    quick_picks: quickPicks,
+                    allow_custom_amount: editAllowCustomAmount,
+                    goal_amount_kobo: parsedGoalKobo,
+                    deadline_at: deadlineIso,
+                    cta_label: editCtaLabel.trim() || null,
+                    thank_you_message: editThankYou.trim() || null,
+                    ask_contributor_name: editAskName,
+                  },
+                }
+              : prev
+          );
+          if (options?.autosave) {
+            setAutosaveStatus("saved");
+          } else {
+            setAutosaveStatus("saved");
+            showToastRef.current("Page settings updated.", "success");
+          }
+          onVisibilityChangedRef.current();
+        } else {
+          if (options?.autosave) {
+            setAutosaveStatus("idle");
+          } else {
+            showToastRef.current(json.error || "Could not save settings.", "error");
+          }
+        }
+      } catch {
+        if (options?.autosave) {
+          setAutosaveStatus("idle");
+        } else {
+          showToastRef.current("Could not save settings.", "error");
+        }
+      } finally {
+        if (!options?.autosave) {
+          setSavingSettings(false);
+        }
+      }
+    },
+    [
+      slug,
+      editTitle,
+      editKind,
+      editDescription,
+      editItemName,
+      editItemIcon,
+      editUnitPriceNaira,
+      editQuickPicksText,
+      editAllowCustomAmount,
+      editGoalNaira,
+      editDeadlineDate,
+      editCtaLabel,
+      editThankYou,
+      editAskName,
+    ]
+  );
+
+  useEffect(() => {
+    if (!settingsInitializedRef.current || !dirtySettingsRef.current) return;
+    const timer = setTimeout(() => {
+      void persistTreeDetails({ autosave: true });
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [persistTreeDetails]);
 
   async function handleSaveTreeDetails(e: React.FormEvent) {
     e.preventDefault();
-    if ((editKind === "support" || editKind === "fundraiser") && editDescription.trim().length < 40) {
-      showToast(
-        "Support and fundraiser pages require a description of at least 40 characters.",
-        "error"
-      );
-      return;
-    }
-
-    const parsedQuickPicks = editQuickPicksText
-      .split(",")
-      .map((s) => Math.floor(Number(s.trim())))
-      .filter((n) => Number.isFinite(n) && n >= 1);
-
-    const parsedGoalKobo = editGoalNaira.trim()
-      ? Math.round(Number(editGoalNaira) * 100)
-      : null;
-
-    setSavingSettings(true);
-    try {
-      const tRes = await fetch(`/api/trees/${slug}/owner`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: editTitle,
-          kind: editKind,
-          description: editDescription.trim() || null,
-          item_name: editItemName.trim() || "Gift box",
-          item_icon: editItemIcon,
-          box_price_kobo: Math.round(Number(editUnitPriceNaira) * 100),
-          quick_picks: parsedQuickPicks.length > 0 ? parsedQuickPicks : [1, 3, 5, 10],
-          allow_custom_amount: editAllowCustomAmount,
-          goal_amount_kobo: parsedGoalKobo,
-          deadline_at: editDeadlineDate
-            ? new Date(`${editDeadlineDate}T23:59:59.000Z`).toISOString()
-            : null,
-          cta_label: editCtaLabel.trim() || null,
-          thank_you_message: editThankYou.trim() || null,
-          ask_contributor_name: editAskName,
-        }),
-      });
-      const json = await tRes.json().catch(() => ({}));
-      if (tRes.ok) {
-        showToast("Page settings updated.", "success");
-        await fetchOwnerData({ silent: true });
-        onVisibilityChanged();
-      } else {
-        showToast(json.error || "Could not save settings.", "error");
-      }
-    } finally {
-      setSavingSettings(false);
-    }
+    await persistTreeDetails({ autosave: false });
   }
 
   async function handleResolveAccount() {
@@ -684,8 +938,6 @@ export function OwnerPanel({
       if (res.ok) {
         setSavedBankVerified(true);
         setSavedBankName(bank?.name ?? bankState.bankCode);
-        setSavedAccountLast4(bankState.accountNumber.slice(-4));
-        setSavedAccountName(String(json.accountName || bankState.verifiedName || ""));
         setEditingBank(false);
         if (json.accountName) {
           setBankState((prev) => ({
@@ -741,6 +993,24 @@ export function OwnerPanel({
     } else {
       showToast(json.error || "Could not end tree.", "error");
     }
+  }
+
+  if (sessionExpired) {
+    return (
+      <div className={`${PRIMARY_CARD} p-6 text-center space-y-3`}>
+        <h2 className="font-display text-2xl text-[#12372A]">Session expired</h2>
+        <p className="text-sm text-[#111]/70">
+          Your session has expired. Please sign in again to manage your Grove page.
+        </p>
+        <button
+          type="button"
+          onClick={() => router.push("/login?redirectTo=/dashboard")}
+          className={`${BTN_PRIMARY} px-5 text-sm`}
+        >
+          Sign in
+        </button>
+      </div>
+    );
   }
 
   if (loading) {
@@ -1256,7 +1526,21 @@ export function OwnerPanel({
       {showSettingsSection && (
         <div className="space-y-6">
           <div className={`${PRIMARY_CARD} space-y-4 p-5 sm:p-6`}>
-            <h2 className="font-display text-2xl text-[#12372A]">Tree Settings</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-2xl text-[#12372A]">Tree Settings</h2>
+              {autosaveStatus !== "idle" && (
+                <span
+                  aria-live="polite"
+                  className={`inline-flex items-center rounded-full border-[1.5px] border-[#111] px-3 py-0.5 text-xs font-bold ${
+                    autosaveStatus === "saving"
+                      ? "bg-[#FFF6E5] text-[#111]"
+                      : "bg-[#ECF8EF] text-[#125B33]"
+                  }`}
+                >
+                  {autosaveStatus === "saving" ? "Saving..." : "Saved"}
+                </span>
+              )}
+            </div>
 
             <div className="divide-y divide-[#111]/10">
               <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 py-3">
@@ -1338,33 +1622,23 @@ export function OwnerPanel({
             </div>
 
             {/* Cover & Avatar Uploads */}
-            <div className="grid gap-3 border-t border-[#111]/10 pt-4 sm:grid-cols-2">
-              <div className={`${SECONDARY_SURFACE} p-3.5 space-y-2`}>
-                <label htmlFor="upload-cover" className="block text-xs font-bold uppercase text-[#111]/70">
-                  Cover image (PNG/JPG/WebP, max 2MB)
-                </label>
-                <input
-                  id="upload-cover"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={uploadingMedia !== null}
-                  onChange={(e) => void handleUploadMedia("cover", e.target.files?.[0] ?? null)}
-                  className="block w-full text-xs font-medium file:mr-3 file:rounded-[8px] file:border file:border-[#111]/25 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-bold"
-                />
-              </div>
-              <div className={`${SECONDARY_SURFACE} p-3.5 space-y-2`}>
-                <label htmlFor="upload-avatar" className="block text-xs font-bold uppercase text-[#111]/70">
-                  Avatar image (PNG/JPG/WebP, max 2MB)
-                </label>
-                <input
-                  id="upload-avatar"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={uploadingMedia !== null}
-                  onChange={(e) => void handleUploadMedia("avatar", e.target.files?.[0] ?? null)}
-                  className="block w-full text-xs font-medium file:mr-3 file:rounded-[8px] file:border file:border-[#111]/25 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-bold"
-                />
-              </div>
+            <div className="grid gap-4 border-t border-[#111]/10 pt-4 sm:grid-cols-2">
+              <MediaUploadField
+                id="upload-cover"
+                label="Cover image (PNG/JPG/WebP, max 2MB)"
+                variant="cover"
+                currentUrl={tree.cover_image_url ?? null}
+                onUpload={(file) => handleUploadMediaFile("cover", file)}
+                onRemove={() => handleRemoveMedia("cover")}
+              />
+              <MediaUploadField
+                id="upload-avatar"
+                label="Avatar image (PNG/JPG/WebP, max 2MB)"
+                variant="avatar"
+                currentUrl={tree.avatar_url ?? null}
+                onUpload={(file) => handleUploadMediaFile("avatar", file)}
+                onRemove={() => handleRemoveMedia("avatar")}
+              />
             </div>
 
             <form
@@ -1380,11 +1654,14 @@ export function OwnerPanel({
                     <button
                       key={k.id}
                       type="button"
-                      onClick={() => setEditKind(k.id)}
-                      className={`min-h-[44px] rounded-[12px] border px-3 py-2 text-left text-xs font-bold cursor-pointer ${
+                      onClick={() => {
+                        markSettingsDirty();
+                        setEditKind(k.id);
+                      }}
+                      className={`min-h-[44px] rounded-[12px] border-[2px] px-3 py-2 text-left text-xs font-bold transition-all active:translate-y-[1px] cursor-pointer ${
                         editKind === k.id
-                          ? "border-[#12372A] bg-[#ECF8EF] text-[#125B33]"
-                          : "border-[#111]/20 bg-white text-[#111]/75 hover:bg-[#FAF6EE]"
+                          ? "border-[#111] bg-[#ECF8EF] text-[#125B33] shadow-[2px_2px_0_#111]"
+                          : "border-[#111]/30 bg-white text-[#111]/75 hover:border-[#111] hover:bg-[#FAF6EE]"
                       }`}
                     >
                       {k.label}
@@ -1404,8 +1681,11 @@ export function OwnerPanel({
                     required
                     maxLength={60}
                     value={editTitle}
-                    onChange={(e) => setEditTitle(e.target.value)}
-                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                    onChange={(e) => {
+                      markSettingsDirty();
+                      setEditTitle(e.target.value);
+                    }}
+                    className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
                   />
                 </div>
                 <div>
@@ -1417,9 +1697,12 @@ export function OwnerPanel({
                     type="text"
                     maxLength={40}
                     value={editCtaLabel}
-                    onChange={(e) => setEditCtaLabel(e.target.value)}
+                    onChange={(e) => {
+                      markSettingsDirty();
+                      setEditCtaLabel(e.target.value);
+                    }}
                     placeholder="Default for purpose"
-                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                    className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
                   />
                 </div>
               </div>
@@ -1433,8 +1716,11 @@ export function OwnerPanel({
                   rows={3}
                   maxLength={500}
                   value={editDescription}
-                  onChange={(e) => setEditDescription(e.target.value)}
-                  className="w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2.5 text-sm text-[#111]"
+                  onChange={(e) => {
+                    markSettingsDirty();
+                    setEditDescription(e.target.value);
+                  }}
+                  className="w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2.5 text-sm text-[#111]"
                 />
               </div>
 
@@ -1449,8 +1735,11 @@ export function OwnerPanel({
                     required
                     maxLength={30}
                     value={editItemName}
-                    onChange={(e) => setEditItemName(e.target.value)}
-                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                    onChange={(e) => {
+                      markSettingsDirty();
+                      setEditItemName(e.target.value);
+                    }}
+                    className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
                   />
                 </div>
                 <div>
@@ -1464,11 +1753,14 @@ export function OwnerPanel({
                         type="button"
                         title={ic.label}
                         aria-label={ic.label}
-                        onClick={() => setEditItemIcon(ic.id)}
-                        className={`flex h-10 w-10 items-center justify-center rounded-[10px] border cursor-pointer ${
+                        onClick={() => {
+                          markSettingsDirty();
+                          setEditItemIcon(ic.id);
+                        }}
+                        className={`flex h-11 w-11 items-center justify-center rounded-[10px] border-[2px] transition-all active:translate-y-[1px] cursor-pointer ${
                           editItemIcon === ic.id
-                            ? "border-[#12372A] bg-[#FF6B35] text-[#111]"
-                            : "border-[#111]/20 bg-white text-[#111]/75"
+                            ? "border-[#111] bg-[#FF6B35] text-[#111] shadow-[2px_2px_0_#111]"
+                            : "border-[#111]/30 bg-white text-[#111]/75 hover:border-[#111]"
                         }`}
                       >
                         <ItemIcon icon={ic.id} className="h-4 w-4" />
@@ -1490,8 +1782,11 @@ export function OwnerPanel({
                     max={100000}
                     step={100}
                     value={editUnitPriceNaira}
-                    onChange={(e) => setEditUnitPriceNaira(Number(e.target.value))}
-                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold tabular-nums text-[#111]"
+                    onChange={(e) => {
+                      markSettingsDirty();
+                      setEditUnitPriceNaira(Number(e.target.value));
+                    }}
+                    className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm font-bold tabular-nums text-[#111]"
                   />
                 </div>
                 <div>
@@ -1502,9 +1797,12 @@ export function OwnerPanel({
                     id="edit-quick-picks"
                     type="text"
                     value={editQuickPicksText}
-                    onChange={(e) => setEditQuickPicksText(e.target.value)}
+                    onChange={(e) => {
+                      markSettingsDirty();
+                      setEditQuickPicksText(e.target.value);
+                    }}
                     placeholder="1, 3, 5, 10"
-                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold tabular-nums text-[#111]"
+                    className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm font-bold tabular-nums text-[#111]"
                   />
                 </div>
               </div>
@@ -1521,8 +1819,11 @@ export function OwnerPanel({
                       min={1000}
                       max={50000000}
                       value={editGoalNaira}
-                      onChange={(e) => setEditGoalNaira(e.target.value)}
-                      className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold tabular-nums text-[#111]"
+                      onChange={(e) => {
+                        markSettingsDirty();
+                        setEditGoalNaira(e.target.value);
+                      }}
+                      className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm font-bold tabular-nums text-[#111]"
                     />
                   </div>
                   <div>
@@ -1533,8 +1834,11 @@ export function OwnerPanel({
                       id="edit-deadline"
                       type="date"
                       value={editDeadlineDate}
-                      onChange={(e) => setEditDeadlineDate(e.target.value)}
-                      className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                      onChange={(e) => {
+                        markSettingsDirty();
+                        setEditDeadlineDate(e.target.value);
+                      }}
+                      className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
                     />
                   </div>
                 </div>
@@ -1548,18 +1852,24 @@ export function OwnerPanel({
                   <select
                     id="edit-ask-name"
                     value={editAskName}
-                    onChange={(e) => setEditAskName(e.target.value as ContributorNamePolicy)}
-                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                    onChange={(e) => {
+                      markSettingsDirty();
+                      setEditAskName(e.target.value as ContributorNamePolicy);
+                    }}
+                    className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
                   >
                     <option value="optional">Optional</option>
                     <option value="required">Required (unless anonymous)</option>
                   </select>
                 </div>
-                <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 self-end rounded-[12px] border border-[#111]/20 bg-[#FFF6E5]/65 px-3.5 py-2">
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 self-end rounded-[12px] border-[2px] border-[#111] bg-[#FFF6E5]/80 px-3.5 py-2">
                   <input
                     type="checkbox"
                     checked={editAllowCustomAmount}
-                    onChange={(e) => setEditAllowCustomAmount(e.target.checked)}
+                    onChange={(e) => {
+                      markSettingsDirty();
+                      setEditAllowCustomAmount(e.target.checked);
+                    }}
                     className="h-4 w-4 accent-[#12372A]"
                   />
                   <span className="text-xs font-bold text-[#111]">Allow custom amount</span>
@@ -1575,9 +1885,12 @@ export function OwnerPanel({
                   type="text"
                   maxLength={240}
                   value={editThankYou}
-                  onChange={(e) => setEditThankYou(e.target.value)}
+                  onChange={(e) => {
+                    markSettingsDirty();
+                    setEditThankYou(e.target.value);
+                  }}
                   placeholder="Shown to contributors after payment"
-                  className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm text-[#111]"
+                  className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm text-[#111]"
                 />
               </div>
 
@@ -1592,7 +1905,7 @@ export function OwnerPanel({
           </div>
 
           {/* Danger Zone */}
-          <div className="rounded-[14px] border border-[#DC2626]/35 bg-[#FEF2F2]/75 p-5 sm:p-6">
+          <div className="rounded-[16px] border-[2px] border-[#DC2626] bg-[#FEF2F2]/85 p-5 shadow-[3px_3px_0_#991B1B] sm:p-6">
             <div className="text-xs font-extrabold uppercase tracking-wider text-[#B91C1C]">
               Danger zone
             </div>

@@ -27,6 +27,7 @@ export const RESERVED_BRAND_SLUGS = new Set([
   "signup",
   "dashboard",
   "api",
+  "badge",
   "leaderboard",
   "dev",
   "auth",

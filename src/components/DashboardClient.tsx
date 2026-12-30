@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toPng } from "html-to-image";
+import QRCode from "qrcode";
 import {
   ArrowRight,
   Check,
@@ -55,12 +56,12 @@ const TABS: Array<{ id: DashboardTab; label: string }> = [
 ];
 
 const PRIMARY_CARD =
-  "rounded-[14px] border-[1.5px] border-[#111] bg-white shadow-[3px_3px_0_#111]";
+  "rounded-[16px] border-[2px] border-[#111] bg-white shadow-[3px_3px_0_#111]";
 const BTN_BASE =
   "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[14px] font-body font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12372A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFF6E5] disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
-const BTN_PRIMARY = `${BTN_BASE} border-[1.5px] border-[#111] bg-[#FF6B35] text-[#111] shadow-[3px_3px_0_#111] hover:bg-[#ff7b4d] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
-const BTN_FOREST = `${BTN_BASE} border-[1.5px] border-[#111] bg-[#12372A] text-[#FFF6E5] shadow-[3px_3px_0_#111] hover:bg-[#174636] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
-const BTN_SECONDARY = `${BTN_BASE} border border-[#111]/25 bg-white text-[#111] hover:bg-[#FAF6EE] active:translate-y-[1px]`;
+const BTN_PRIMARY = `${BTN_BASE} border-[2px] border-[#111] bg-[#FF6B35] text-[#111] shadow-[3px_3px_0_#111] hover:bg-[#ff7b4d] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
+const BTN_FOREST = `${BTN_BASE} border-[2px] border-[#111] bg-[#12372A] text-[#FFF6E5] shadow-[3px_3px_0_#111] hover:bg-[#174636] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_#111]`;
+const BTN_SECONDARY = `${BTN_BASE} border-[2px] border-[#111] bg-white text-[#111] shadow-[2px_2px_0_#111] hover:bg-[#FAF6EE] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none`;
 
 function AnimatedStatNumber({
   value,
@@ -122,7 +123,23 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [payoutRequesting, setPayoutRequesting] = useState(false);
+  const [badgeVariant, setBadgeVariant] = useState<"full" | "compact">("full");
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [copiedSnippet, setCopiedSnippet] = useState<"html" | "md" | null>(null);
   const heroCardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const appOrigin =
+      typeof window !== "undefined" ? window.location.origin : "https://grove.ng";
+    const targetUrl = `${appOrigin}/${treeState.slug}`;
+    QRCode.toDataURL(targetUrl, {
+      width: 320,
+      margin: 2,
+      color: { dark: "#12372A", light: "#FFF6E5" },
+    })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(null));
+  }, [treeState.slug]);
 
   const stage = getGrowthStage(treeState.totalBoxes);
   const nextStage = getNextGrowthStage(treeState.totalBoxes);
@@ -209,14 +226,16 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
     []
   );
 
-  async function handleCopy() {
+  const handleNoopVisibility = useCallback(() => {}, []);
+
+  const handleCopy = useCallback(async () => {
     const url = `${window.location.origin}/${treeState.slug}`;
     await navigator.clipboard.writeText(url);
     setCopied(true);
     setHasSharedLink(true);
     showToast("Link copied!", "success");
     setTimeout(() => setCopied(false), 2000);
-  }
+  }, [showToast, treeState.slug]);
 
   async function handleShare() {
     const url = `${window.location.origin}/${treeState.slug}`;
@@ -366,7 +385,7 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
       {/* Desktop Tab Bar (hidden on mobile <768px — mobile uses AppShell bottom bar) */}
       <nav
         aria-label="Dashboard sections"
-        className="hidden md:flex items-center gap-1.5 rounded-[14px] border border-[#111]/20 bg-white p-1.5"
+        className="hidden md:flex items-center gap-1.5 rounded-[16px] border-[2px] border-[#111] bg-white p-1.5 shadow-[3px_3px_0_#111]"
       >
         {TABS.map((tab) => {
           const active = activeTab === tab.id;
@@ -376,7 +395,7 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
               type="button"
               onClick={() => selectTab(tab.id)}
               aria-current={active ? "page" : undefined}
-              className={`min-h-[40px] rounded-[10px] px-4 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12372A] cursor-pointer ${
+              className={`min-h-[40px] rounded-[10px] px-4 text-sm font-bold transition-all active:translate-y-[1px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12372A] cursor-pointer ${
                 active
                   ? "bg-[#12372A] text-[#FFF6E5]"
                   : "text-[#111]/75 hover:bg-[#FFF6E5] hover:text-[#111]"
@@ -388,9 +407,14 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
         })}
       </nav>
 
-      {/* MY TREE TAB: Two-column layout on desktop, stacked on mobile */}
-      {activeTab === "tree" && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+      {/* MY TREE TAB: Two-column layout on desktop, stacked on mobile (kept mounted via hidden for instant tab switches) */}
+      <div
+        className={
+          activeTab === "tree"
+            ? "grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start"
+            : "hidden"
+        }
+      >
           {/* Left Column (Wide) */}
           <div className="min-w-0 space-y-6">
             {/* Hero Card: Current Stage Illustration + Progress Bar */}
@@ -497,12 +521,12 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
               <OwnerPanel
                 slug={treeState.slug}
                 treeContainerRef={heroCardRef}
-                onVisibilityChanged={() => {}}
+                onVisibilityChanged={handleNoopVisibility}
                 activeTab="tree"
                 hideTopStats
                 hideShareActions
                 onDataSync={handleDataSync}
-                onCopyLink={() => void handleCopy()}
+                onCopyLink={handleCopy}
               />
             </motion.div>
           </div>
@@ -646,11 +670,9 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
             )}
           </aside>
         </div>
-      )}
 
-      {/* SHARE TAB */}
-      {activeTab === "share" && (
-        <div className="space-y-6">
+      {/* SHARE TAB (kept mounted via hidden for instant tab switches) */}
+      <div className={activeTab === "share" ? "space-y-6" : "hidden"}>
           <section className={`${PRIMARY_CARD} space-y-5 p-5 sm:p-6`}>
             <div>
               <h2 className="font-display text-2xl text-[#12372A]">Share your tree</h2>
@@ -717,22 +739,149 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
               ))}
             </div>
           </section>
-        </div>
-      )}
 
-      {/* Keep OwnerPanel mounted on non-tree tabs so Realtime updates stay active */}
-      {activeTab !== "tree" && (
+          {/* Embeddable Animated Button + QR Download */}
+          <section className={`${PRIMARY_CARD} space-y-5 p-5 sm:p-6`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-xl text-[#12372A]">
+                  Embeddable Button &amp; QR Code
+                </h3>
+                <p className="text-xs text-[#111]/60">
+                  Add an animated Grove button to your website, Notion, GitHub README, or blog.
+                </p>
+              </div>
+              <div className="inline-flex rounded-[10px] border border-[#111]/20 bg-[#FFF6E5] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setBadgeVariant("full")}
+                  className={`min-h-[34px] rounded-[8px] px-3 text-xs font-bold cursor-pointer ${
+                    badgeVariant === "full" ? "bg-white text-[#12372A]" : "text-[#111]/65"
+                  }`}
+                >
+                  Standard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBadgeVariant("compact")}
+                  className={`min-h-[34px] rounded-[8px] px-3 text-xs font-bold cursor-pointer ${
+                    badgeVariant === "compact" ? "bg-white text-[#12372A]" : "text-[#111]/65"
+                  }`}
+                >
+                  Pay with Grove
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const origin =
+                typeof window !== "undefined" ? window.location.origin : "https://grove.ng";
+              const pageUrl = `${origin}/${treeState.slug}`;
+              const badgePath =
+                badgeVariant === "compact"
+                  ? `/badge/${treeState.slug}.svg?variant=compact`
+                  : `/badge/${treeState.slug}.svg`;
+              const badgeUrl = `${origin}${badgePath}`;
+              const htmlSnippet = `<a href="${pageUrl}" target="_blank" rel="noopener noreferrer"><img src="${badgeUrl}" alt="${treeState.title} on Grove" /></a>`;
+              const mdSnippet = `[![${treeState.title} on Grove](${badgeUrl})](${pageUrl})`;
+
+              return (
+                <div className="grid gap-5 lg:grid-cols-[1fr_220px]">
+                  <div className="space-y-4">
+                    <div className="flex min-h-[84px] items-center justify-center rounded-[12px] border border-[#111]/15 bg-[#FFF6E5]/70 p-4">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={badgePath} alt="Live Grove button preview" />
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold uppercase text-[#111]/65">
+                          HTML snippet
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(htmlSnippet);
+                            setCopiedSnippet("html");
+                            showToast("HTML snippet copied!", "success");
+                            setTimeout(() => setCopiedSnippet(null), 2000);
+                          }}
+                          className="text-xs font-bold text-[#12372A] underline cursor-pointer"
+                        >
+                          {copiedSnippet === "html" ? "Copied!" : "Copy HTML"}
+                        </button>
+                      </div>
+                      <pre className="overflow-x-auto rounded-[10px] border border-[#111]/15 bg-[#FAF6EE] p-3 text-[11px] font-mono text-[#111]">
+                        {htmlSnippet}
+                      </pre>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold uppercase text-[#111]/65">
+                          Markdown snippet
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(mdSnippet);
+                            setCopiedSnippet("md");
+                            showToast("Markdown snippet copied!", "success");
+                            setTimeout(() => setCopiedSnippet(null), 2000);
+                          }}
+                          className="text-xs font-bold text-[#12372A] underline cursor-pointer"
+                        >
+                          {copiedSnippet === "md" ? "Copied!" : "Copy Markdown"}
+                        </button>
+                      </div>
+                      <pre className="overflow-x-auto rounded-[10px] border border-[#111]/15 bg-[#FAF6EE] p-3 text-[11px] font-mono text-[#111]">
+                        {mdSnippet}
+                      </pre>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-center justify-between gap-3 rounded-[12px] border border-[#111]/15 bg-[#FFF6E5]/70 p-4 text-center">
+                    <div className="text-xs font-bold uppercase text-[#111]/65">QR Code</div>
+                    {qrDataUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={qrDataUrl}
+                        alt={`QR code for ${sharePath}`}
+                        className="h-36 w-36 rounded-[10px] border border-[#111]/15"
+                      />
+                    ) : (
+                      <div className="h-36 w-36 rounded-[10px] bg-white" />
+                    )}
+                    {qrDataUrl && (
+                      <a
+                        href={qrDataUrl}
+                        download={`${treeState.slug}-qr.png`}
+                        className={`${BTN_SECONDARY} w-full px-3 text-xs`}
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Download QR</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </section>
+        </div>
+
+      {/* Keep OwnerPanel mounted on payouts/settings tabs so switching is instant without refetching */}
+      <div className={activeTab === "payouts" || activeTab === "settings" ? "" : "hidden"}>
         <OwnerPanel
           slug={treeState.slug}
           treeContainerRef={heroCardRef}
-          onVisibilityChanged={() => {}}
-          activeTab={activeTab}
+          onVisibilityChanged={handleNoopVisibility}
+          activeTab={activeTab === "payouts" || activeTab === "settings" ? activeTab : "payouts"}
           hideTopStats
           hideShareActions
           onDataSync={handleDataSync}
-          onCopyLink={() => void handleCopy()}
+          onCopyLink={handleCopy}
         />
-      )}
+      </div>
     </div>
   );
 }

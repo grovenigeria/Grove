@@ -70,6 +70,57 @@ export function resolveTreeCta(
   return getDefaultCtaForKind(kind);
 }
 
+export function pluralize(
+  count: number,
+  singular: string,
+  plural?: string
+): string {
+  if (count === 1) return singular;
+  if (plural) return plural;
+  const lower = singular.toLowerCase();
+  if (
+    lower.endsWith("x") ||
+    lower.endsWith("s") ||
+    lower.endsWith("z") ||
+    lower.endsWith("ch") ||
+    lower.endsWith("sh")
+  ) {
+    return `${singular}es`;
+  }
+  return `${singular}s`;
+}
+
+export function formatTreeCountLabel(params: {
+  count: number;
+  kind?: TreeKind;
+  itemName?: string | null;
+}): string {
+  const { count, kind = "gift", itemName } = params;
+  const trimmed = itemName?.trim();
+  if (trimmed && trimmed.toLowerCase() !== "gift box") {
+    return `${count} ${pluralize(count, trimmed)}`;
+  }
+  if (kind === "support") {
+    return `${count} ${pluralize(count, "supporter", "supporters")}`;
+  }
+  if (kind === "fundraiser") {
+    return `${count} ${pluralize(count, "contributor", "contributors")}`;
+  }
+  return `${count} ${pluralize(count, "gift box", "gift boxes")}`;
+}
+
+export function getEmptyStagePrompt(kind?: TreeKind): string {
+  if (kind === "support") return "Be the first to support";
+  if (kind === "fundraiser") return "Be the first to contribute";
+  return "Be the first to drop a gift box";
+}
+
+export function getTapOrnamentHint(kind?: TreeKind): string {
+  if (kind === "support") return "Tap an ornament to read a supporter note";
+  if (kind === "fundraiser") return "Tap an ornament to read a contributor note";
+  return "Tap an ornament to read a note";
+}
+
 export function normalizeQuickPicks(
   picks: number[] | null | undefined,
   maxUnits = getMaxBoxesPerGift()

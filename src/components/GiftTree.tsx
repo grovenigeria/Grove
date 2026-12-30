@@ -2,7 +2,8 @@
 
 import { forwardRef, useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import type { PublicGift, TreeMode, TreeThemeId } from "@/lib/types";
+import type { PublicGift, TreeKind, TreeMode, TreeThemeId } from "@/lib/types";
+import { getEmptyStagePrompt } from "@/lib/tree-config";
 import {
   GROWTH_STAGES,
   getGrowthStage,
@@ -18,6 +19,7 @@ import { triggerHaptic } from "@/lib/haptics";
 interface GiftTreeProps {
   title: string;
   theme: TreeThemeId;
+  kind?: TreeKind;
   mode?: TreeMode;
   totalBoxes?: number;
   gifts: PublicGift[];
@@ -71,6 +73,7 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
     {
       title,
       theme,
+      kind = "gift",
       mode = "boxes",
       totalBoxes,
       gifts,
@@ -165,7 +168,7 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
         ref={ref}
         data-theme={theme}
         data-stage={stage.stageNumber}
-        className={`relative mx-auto aspect-[4/5] w-full max-w-[540px] overflow-hidden rounded-[16px] select-none ${
+        className={`relative mx-auto aspect-[4/5] w-full max-w-[540px] overflow-hidden rounded-[16px] select-none lg:aspect-[4/3] lg:max-w-none ${
           shaking ? "tree-shake" : ""
         } ${svgClassName}`}
         role="img"
@@ -215,7 +218,7 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
               animate={{ opacity: 1, scale: 1 }}
               exit={reducedMotion ? { opacity: 0 } : { opacity: 0 }}
               transition={{ duration: reducedMotion ? 0.1 : 1.2, ease: "easeOut" }}
-              className="absolute inset-0 h-full w-full object-cover"
+              className="absolute inset-0 h-full w-full object-cover object-bottom"
             />
           </AnimatePresence>
 
@@ -396,7 +399,7 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
           {gifts.length === 0 && (
             <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center px-4">
               <div className="rounded-[14px] border-[2px] border-[#111] bg-[#FFF6E5]/95 px-4 py-2 text-xs font-bold text-[#111] shadow-[3px_3px_0_#111]">
-                Be the first to drop a gift box
+                {getEmptyStagePrompt(kind)}
               </div>
             </div>
           )}

@@ -7,6 +7,7 @@ import {
   getMaxUnitPriceNaira,
   getMinCustomAmountNaira,
   getMinUnitPriceNaira,
+  getPlatformFeePercent,
 } from "@/lib/env";
 import {
   getDefaultCtaForKind,
@@ -65,6 +66,7 @@ const createTreeSchema = z
     boxPriceNaira: z.number().int().optional(),
     maxBoxesPerGift: z.number().int().min(1).optional(),
     showOnLeaderboard: z.boolean().default(true),
+    isAmountsPublic: z.boolean().default(false),
     goalNaira: z.number().int().min(1000).max(50000000).nullable().optional(),
     tiers: z.array(tierInputSchema).min(1).max(6).optional(),
   })
@@ -109,6 +111,7 @@ export async function GET(req: NextRequest) {
       minUnitPriceNaira: getMinUnitPriceNaira(),
       maxUnitPriceNaira: getMaxUnitPriceNaira(),
       minCustomAmountNaira: getMinCustomAmountNaira(),
+      platformFeePercent: getPlatformFeePercent(),
     });
   }
 
@@ -224,6 +227,7 @@ export async function POST(req: NextRequest) {
     mode,
     maxBoxesPerGift: requestedMaxBoxes,
     showOnLeaderboard,
+    isAmountsPublic,
     goalNaira,
     tiers,
   } = parsed.data;
@@ -370,7 +374,7 @@ export async function POST(req: NextRequest) {
       max_boxes_per_gift: maxBoxesPerGift,
       show_on_leaderboard: showOnLeaderboard,
       goal_amount_kobo: goalNaira ? goalNaira * 100 : null,
-      is_amounts_public: false,
+      is_amounts_public: Boolean(isAmountsPublic),
       is_active: true,
     })
     .select("id, slug")
