@@ -16,7 +16,7 @@ const SAMPLE_WISHES: {
   x: number;
   y: number;
 }[] = [
-  { id: 0, type: "heart", name: "Tunde", wish: "Happy Christmas, Mama. You carried us.", x: 300, y: 120 },
+  { id: 0, type: "heart", name: "Tunde", wish: "Thank you, Mama. You carried us.", x: 300, y: 120 },
   { id: 1, type: "lantern", name: "Amaka", wish: "Thank you for believing in my code.", x: 170, y: 185 },
   { id: 2, type: "fruit", name: "Block C", wish: "From all of us at Block C!", x: 430, y: 190 },
   { id: 3, type: "leaf", name: "Zainab", wish: "May your new home be full of laughter.", x: 295, y: 215 },
@@ -180,7 +180,7 @@ export function HeroSection() {
               transition={{ duration: 0.22, delay: 0.04, ease: "easeOut" }}
               className="max-w-md text-lg font-medium text-[#FFF6E5]/85"
             >
-              Send a gift they can see. Your name and wish hang on their tree.
+              Collect gifts, donations and contributions with one link.
             </motion.p>
 
             {/* Claim-your-link Form */}
@@ -289,7 +289,7 @@ export function HeroSection() {
                   <div className="h-5 w-[2px] bg-[#6B4A2F]" />
                   <div className="max-w-[165px] rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-2.5 text-[#111] sm:max-w-[210px] sm:p-3">
                     <p className="font-hand text-[18px] leading-tight sm:text-[22px]">
-                      &ldquo;Happy Christmas, Mama. You carried us.&rdquo;
+                      &ldquo;Thank you, Mama. You carried us.&rdquo;
                     </p>
                     <p className="mt-1 text-[11px] font-bold text-[#FF6B35]">— Tunde</p>
                   </div>

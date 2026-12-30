@@ -119,12 +119,12 @@ export function renderDefaultOgImage() {
           <div
             style={{
               fontFamily: "Caprasimo",
-              fontSize: "58px",
+              fontSize: "48px",
               lineHeight: 1.08,
               color: "#FFF6E5",
             }}
           >
-            Send a gift they can see.
+            Collect gifts, donations and contributions with one link.
           </div>
           <div
             style={{
@@ -133,7 +133,7 @@ export function renderDefaultOgImage() {
               color: "#7BD389",
             }}
           >
-            Your name and wish hang on their tree.
+            Supporters leave their name and a note on your tree.
           </div>
         </div>
 

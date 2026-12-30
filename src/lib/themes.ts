@@ -34,8 +34,8 @@ export const TREE_THEMES: Record<TreeThemeId, ThemeConfig> = {
   },
   festive: {
     id: "festive",
-    name: "Festive",
-    tagline: "Deep green + gold for Christmas & Eid",
+    name: "Forest",
+    tagline: "Deep green + gold for milestones & celebrations",
     bgCream: "#0F2E1E",
     canopyPrimary: "#2E6B47",
     canopyDeep: "#1D4B30",
@@ -64,8 +64,8 @@ export const TREE_THEMES: Record<TreeThemeId, ThemeConfig> = {
   },
   "berry-electric": {
     id: "berry-electric",
-    name: "Festive",
-    tagline: "Deep green + gold for Christmas & Eid",
+    name: "Forest",
+    tagline: "Deep green + gold for milestones & celebrations",
     bgCream: "#0F2E1E",
     canopyPrimary: "#2E6B47",
     canopyDeep: "#1D4B30",

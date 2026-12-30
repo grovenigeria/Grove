@@ -62,13 +62,13 @@ const TREE_PORTRAITS = [
     href: "/for-occasions#weddings",
   },
   {
-    title: "Festive tree",
-    example: "Adeyemi Family Eid",
+    title: "Celebration tree",
+    example: "Adeyemi Family Reunion",
     raised: "₦64,000",
     pct: 80,
     bg: "#A8D8EA",
     slot: "/Tree-growth-3.png",
-    href: "/for-occasions#christmas-eid",
+    href: "/for-occasions#celebrations",
   },
 ];
 
@@ -188,7 +188,7 @@ export function HomeRestSections() {
                 </div>
                 <div className="mt-5 rounded-[20px] border-[2.5px] border-[#111] bg-[#FFF6E5] p-4">
                   <p className="font-hand text-[24px] leading-snug text-[#111]">
-                    &ldquo;Happy Christmas, Mama. You carried us.&rdquo;
+                    &ldquo;Thank you, Mama. You carried us.&rdquo;
                   </p>
                 </div>
               </div>

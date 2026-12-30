@@ -3,38 +3,54 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import type { GiftTier, PublicGift, TreeMode } from "@/lib/types";
+import type { ContributorNamePolicy, GiftTier, ItemIconId, PublicGift, TreeKind, TreeMode } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
 import { OrnamentSvg } from "./OrnamentSvg";
 import { GiftBoxSvg } from "./GiftBoxSvg";
+import { ItemIcon } from "./ItemIcon";
 import { TurnstileWidget } from "./TurnstileWidget";
 import { triggerHaptic } from "@/lib/haptics";
 import { PaymentBadge, usePaymentTestMode } from "./PaymentBadge";
+import { getDefaultCtaForKind, normalizeQuickPicks } from "@/lib/tree-config";
 
 interface DropGiftModalProps {
   isOpen: boolean;
   onClose: () => void;
   treeSlug: string;
   treeId: string;
+  kind?: TreeKind;
   mode?: TreeMode;
   boxPriceKobo?: number;
   maxBoxesPerGift?: number;
   platformFeePercent?: number;
+  itemName?: string;
+  itemIcon?: ItemIconId;
+  quickPicks?: number[];
+  allowCustomAmount?: boolean;
+  askContributorName?: ContributorNamePolicy;
+  ctaLabel?: string | null;
+  thankYouMessage?: string | null;
   tiers: GiftTier[];
   onDemoGiftConfirmed?: (gift: PublicGift) => void;
 }
-
-const QUICK_BOX_COUNTS = [1, 5, 10, 25, 50, 100];
 
 export function DropGiftModal({
   isOpen,
   onClose,
   treeSlug,
   treeId,
+  kind = "gift",
   mode = "boxes",
   boxPriceKobo = 100000,
   maxBoxesPerGift = 200,
   platformFeePercent = 4,
+  itemName = "Gift box",
+  itemIcon = "gift",
+  quickPicks,
+  allowCustomAmount = false,
+  askContributorName = "optional",
+  ctaLabel,
+  thankYouMessage,
   tiers,
   onDemoGiftConfirmed,
 }: DropGiftModalProps) {
@@ -43,9 +59,12 @@ export function DropGiftModal({
   const effectiveMode: TreeMode = tiersEnabled && mode === "tiers" ? "tiers" : "boxes";
   const [selectedTierId, setSelectedTierId] = useState<string>(tiers[0]?.id ?? "");
   const [quantity, setQuantity] = useState<number>(1);
+  const [useCustomAmount, setUseCustomAmount] = useState(false);
+  const [customNaira, setCustomNaira] = useState<string>("2000");
   const [giverName, setGiverName] = useState("");
   const [email, setEmail] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
+  const [isPublicSupporter, setIsPublicSupporter] = useState(false);
   const [message, setMessage] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
@@ -69,14 +88,18 @@ export function DropGiftModal({
 
   const isTestMode = usePaymentTestMode();
   const selectedTier = tiers.find((t) => t.id === selectedTierId) ?? tiers[0];
-  const fixedBoxPriceKobo = 100000;
-  const effectiveBoxPriceKobo = effectiveMode === "boxes" ? fixedBoxPriceKobo : boxPriceKobo;
+  const effectiveBoxPriceKobo = Math.max(50000, Number(boxPriceKobo || 100000));
+  const resolvedQuickPicks = normalizeQuickPicks(quickPicks, maxBoxesPerGift);
+  const parsedCustomNaira = Math.max(0, Math.floor(Number(customNaira) || 0));
   const baseKobo =
     effectiveMode === "boxes"
-      ? effectiveBoxPriceKobo * quantity
+      ? useCustomAmount && allowCustomAmount
+        ? parsedCustomNaira * 100
+        : effectiveBoxPriceKobo * quantity
       : selectedTier?.amount_kobo ?? 0;
   const feeKobo = Math.round((baseKobo * platformFeePercent) / 100);
   const totalChargeKobo = baseKobo + feeKobo;
+  const modalHeading = ctaLabel?.trim() || getDefaultCtaForKind(kind);
 
   function handleClose() {
     setSuccessGift(null);
@@ -164,9 +187,15 @@ export function DropGiftModal({
     if (mode === "tiers" && !selectedTier) return;
     setError(null);
 
-    if (!isAnonymous && !giverName.trim()) {
+    if (!isAnonymous && askContributorName === "required" && !giverName.trim()) {
       triggerHaptic("error");
       setError("Please enter your name or choose to send anonymously.");
+      return;
+    }
+
+    if (useCustomAmount && allowCustomAmount && parsedCustomNaira < 500) {
+      triggerHaptic("error");
+      setError("Custom amount must be at least ₦500.");
       return;
     }
 
@@ -210,9 +239,17 @@ export function DropGiftModal({
         body: JSON.stringify({
           treeId,
           tierId: effectiveMode === "tiers" ? selectedTier?.id : undefined,
-          quantity: effectiveMode === "boxes" ? quantity : 1,
-          giverName: isAnonymous ? "Anonymous" : giverName.trim(),
+          quantity:
+            effectiveMode === "boxes" && !(useCustomAmount && allowCustomAmount)
+              ? quantity
+              : undefined,
+          customAmountNaira:
+            effectiveMode === "boxes" && useCustomAmount && allowCustomAmount
+              ? parsedCustomNaira
+              : undefined,
+          giverName: isAnonymous ? "Anonymous" : giverName.trim() || undefined,
           isAnonymous,
+          isPublicSupporter: !isAnonymous && isPublicSupporter,
           message: message.trim() || undefined,
           giverEmail: email.trim() || undefined,
           turnstileToken: turnstileToken || undefined,
@@ -281,14 +318,14 @@ export function DropGiftModal({
               <div>
                 <h2 id="drop-gift-title" className="font-display text-2xl">
                   {successGift
-                    ? "Gift landed on the tree"
+                    ? "Contribution received"
                     : vaState
                       ? "Pay by bank transfer"
-                      : "Drop a gift"}
+                      : modalHeading}
                 </h2>
                 {!successGift && !vaState && (
                   <p className="mt-1 text-sm text-[#111]/70">
-                    No login needed. Your gift hangs on the tree with your wish.
+                    No login needed. Your name and note are sent with your contribution.
                   </p>
                 )}
               </div>
@@ -450,7 +487,7 @@ export function DropGiftModal({
                     Thank you, {successGift.is_anonymous ? "Anonymous" : successGift.giver_name}.
                   </p>
                   <p className="mt-1 text-sm text-[#111]/75">
-                    Your wish is now hanging on the tree.
+                    {thankYouMessage?.trim() || "Your contribution is now on the tree."}
                   </p>
                 </div>
                 <button
@@ -471,71 +508,118 @@ export function DropGiftModal({
                 {effectiveMode === "boxes" ? (
                   <div>
                     <div className="mb-2 flex items-center justify-between">
-                      <label className="text-sm font-bold">How many gift boxes?</label>
+                      <label className="inline-flex items-center gap-1.5 text-sm font-bold">
+                        <ItemIcon icon={itemIcon} className="h-4 w-4 text-[#12372A]" />
+                        <span>How many {itemName}?</span>
+                      </label>
                       <span className="text-xs font-semibold text-[#111]/70 tabular-nums">
-                        {formatNaira(boxPriceKobo)} / box
+                        {formatNaira(effectiveBoxPriceKobo)} / unit
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-4 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-3">
-                      <GiftBoxSvg quantity={quantity} size={56} />
-                      <div className="flex flex-1 items-center justify-between gap-2">
+                    {allowCustomAmount && (
+                      <div className="mb-3 flex gap-2">
                         <button
                           type="button"
-                          onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                          aria-label="Decrease boxes"
-                          className="flex h-11 w-11 items-center justify-center rounded-[12px] border-[2px] border-[#111] bg-white text-xl font-bold"
-                        >
-                          −
-                        </button>
-                        <input
-                          type="number"
-                          min={1}
-                          max={maxBoxesPerGift}
-                          value={quantity}
-                          onChange={(e) => {
-                            const val = Math.max(
-                              1,
-                              Math.min(maxBoxesPerGift, Number(e.target.value) || 1)
-                            );
-                            setQuantity(val);
-                          }}
-                          className="w-16 bg-transparent text-center font-display text-2xl tabular-nums focus:outline-none"
-                          aria-label="Number of gift boxes"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setQuantity((q) => Math.min(maxBoxesPerGift, q + 1))
-                          }
-                          aria-label="Increase boxes"
-                          className="flex h-11 w-11 items-center justify-center rounded-[12px] border-[2px] border-[#111] bg-white text-xl font-bold"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="mt-2.5 flex flex-wrap gap-2">
-                      {QUICK_BOX_COUNTS.filter((n) => n <= maxBoxesPerGift).map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => setQuantity(n)}
-                          className={`rounded-[12px] border-[2px] border-[#111] px-3 py-1.5 text-xs font-bold tabular-nums transition-colors ${
-                            quantity === n
-                              ? "bg-[#FF6B35] text-[#111]"
-                              : "bg-white text-[#111] hover:bg-[#FFF6E5]"
+                          onClick={() => setUseCustomAmount(false)}
+                          className={`min-h-[38px] flex-1 rounded-[10px] border-[2px] border-[#111] px-3 text-xs font-bold cursor-pointer ${
+                            !useCustomAmount ? "bg-[#7BD389] text-[#111]" : "bg-white text-[#111]/75"
                           }`}
                         >
-                          ×{n} ({formatNaira(n * effectiveBoxPriceKobo)})
+                          Quick units
                         </button>
-                      ))}
-                    </div>
-                    <p className="mt-2 text-xs font-bold text-[#12372A] tabular-nums">
-                      Selected: {quantity} {quantity === 1 ? "box" : "boxes"} ={" "}
-                      {formatNaira(baseKobo)}
-                    </p>
+                        <button
+                          type="button"
+                          onClick={() => setUseCustomAmount(true)}
+                          className={`min-h-[38px] flex-1 rounded-[10px] border-[2px] border-[#111] px-3 text-xs font-bold cursor-pointer ${
+                            useCustomAmount ? "bg-[#7BD389] text-[#111]" : "bg-white text-[#111]/75"
+                          }`}
+                        >
+                          Custom amount
+                        </button>
+                      </div>
+                    )}
+
+                    {useCustomAmount && allowCustomAmount ? (
+                      <div className="rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-3.5">
+                        <label
+                          htmlFor="custom-amount-naira"
+                          className="mb-1.5 block text-xs font-bold uppercase text-[#111]/70"
+                        >
+                          Enter amount (₦, min ₦500)
+                        </label>
+                        <input
+                          id="custom-amount-naira"
+                          type="number"
+                          min={500}
+                          step={100}
+                          value={customNaira}
+                          onChange={(e) => setCustomNaira(e.target.value)}
+                          className="w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2.5 font-display text-2xl tabular-nums focus:outline-none"
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-4 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-3">
+                          <GiftBoxSvg quantity={quantity} size={56} />
+                          <div className="flex flex-1 items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                              aria-label="Decrease quantity"
+                              className="flex h-11 w-11 items-center justify-center rounded-[12px] border-[2px] border-[#111] bg-white text-xl font-bold"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min={1}
+                              max={maxBoxesPerGift}
+                              value={quantity}
+                              onChange={(e) => {
+                                const val = Math.max(
+                                  1,
+                                  Math.min(maxBoxesPerGift, Number(e.target.value) || 1)
+                                );
+                                setQuantity(val);
+                              }}
+                              className="w-16 bg-transparent text-center font-display text-2xl tabular-nums focus:outline-none"
+                              aria-label="Number of units"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQuantity((q) => Math.min(maxBoxesPerGift, q + 1))
+                              }
+                              aria-label="Increase quantity"
+                              className="flex h-11 w-11 items-center justify-center rounded-[12px] border-[2px] border-[#111] bg-white text-xl font-bold"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="mt-2.5 flex flex-wrap gap-2">
+                          {resolvedQuickPicks.map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => setQuantity(n)}
+                              className={`rounded-[12px] border-[2px] border-[#111] px-3 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                                quantity === n
+                                  ? "bg-[#FF6B35] text-[#111]"
+                                  : "bg-white text-[#111] hover:bg-[#FFF6E5]"
+                              }`}
+                            >
+                              ×{n} ({formatNaira(n * effectiveBoxPriceKobo)})
+                            </button>
+                          ))}
+                        </div>
+                        <p className="mt-2 text-xs font-bold text-[#12372A] tabular-nums">
+                          Selected: {quantity} × {itemName} = {formatNaira(baseKobo)}
+                        </p>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div>
@@ -573,13 +657,16 @@ export function DropGiftModal({
                 <div>
                   <div className="mb-1.5 flex items-center justify-between">
                     <label htmlFor="gift-name" className="text-sm font-bold">
-                      Your name
+                      Your name {askContributorName === "optional" ? "(optional)" : ""}
                     </label>
                     <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#111]/80">
                       <input
                         type="checkbox"
                         checked={isAnonymous}
-                        onChange={(e) => setIsAnonymous(e.target.checked)}
+                        onChange={(e) => {
+                          setIsAnonymous(e.target.checked);
+                          if (e.target.checked) setIsPublicSupporter(false);
+                        }}
                         className="h-4 w-4 accent-[#FF6B35]"
                       />
                       Send anonymously
@@ -595,6 +682,17 @@ export function DropGiftModal({
                     placeholder="e.g. Tunde"
                     className="w-full rounded-[14px] border-[2px] border-[#111]/25 bg-white px-3.5 py-2.5 text-base focus:border-[#111] focus:outline-none disabled:bg-[#FFF6E5]"
                   />
+                  {!isAnonymous && (
+                    <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium text-[#111]/75">
+                      <input
+                        type="checkbox"
+                        checked={isPublicSupporter}
+                        onChange={(e) => setIsPublicSupporter(e.target.checked)}
+                        className="h-4 w-4 accent-[#12372A]"
+                      />
+                      <span>Show my name publicly (if owner enables public wall)</span>
+                    </label>
+                  )}
                 </div>
 
                 <div>
@@ -634,8 +732,10 @@ export function DropGiftModal({
                   <div className="flex items-center justify-between text-sm">
                     <span>
                       {effectiveMode === "boxes"
-                        ? `${quantity} × ${formatNaira(effectiveBoxPriceKobo)}`
-                        : "Gift amount"}
+                        ? useCustomAmount && allowCustomAmount
+                          ? "Custom contribution"
+                          : `${quantity} × ${formatNaira(effectiveBoxPriceKobo)}`
+                        : "Contribution amount"}
                     </span>
                     <span className="font-semibold tabular-nums">{formatNaira(baseKobo)}</span>
                   </div>

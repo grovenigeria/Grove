@@ -49,7 +49,7 @@ function wrapGroveHtml(title: string, bodyHtml: string): string {
     <h1 style="font-size:22px;margin:0 0 12px 0;color:#12372A;">${title}</h1>
     <div style="font-size:15px;line-height:1.55;color:#111;">${bodyHtml}</div>
     <hr style="border:none;border-top:2px solid #eee;margin:24px 0 12px 0;" />
-    <p style="font-size:12px;color:#666;margin:0;">Send a gift they can see. grove.gifts</p>
+    <p style="font-size:12px;color:#666;margin:0;">Collect gifts, donations and contributions with one link. grove.ng</p>
   </div>
 </body>
 </html>`;
@@ -172,7 +172,7 @@ export async function sendNewsletterConfirmEmail(params: {
     subject: "Confirm your Grove newsletter subscription",
     html: wrapGroveHtml(
       "Confirm your email",
-      `<p>Tap the button below to confirm you want seasonal tree themes and updates from Grove (one email a month, max).</p>
+      `<p>Tap the button below to confirm you want new tree themes and product updates from Grove (one email a month, max).</p>
       <p><a href="${params.confirmUrl}" style="display:inline-block;padding:10px 18px;background:#12372A;color:#FFF6E5;font-weight:700;text-decoration:none;border:2px solid #111;border-radius:12px;">Confirm subscription</a></p>
       <p style="font-size:12px;color:#666;">If you didn&apos;t ask for this, you can safely ignore this email.</p>`
     ),

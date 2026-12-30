@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import confetti from "canvas-confetti";
 import type { PublicGift, PublicTreePayload } from "@/lib/types";
 import { getGrowthStage, getNextGrowthStage } from "@/lib/growth";
+import { computeGoalProgress, resolveTreeCta } from "@/lib/tree-config";
+import { formatNaira } from "@/lib/security";
+import { ItemIcon } from "./ItemIcon";
 import { isHapticsEnabled, setHapticsEnabled, triggerHaptic } from "@/lib/haptics";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "./ToastProvider";
@@ -284,17 +287,46 @@ export function PublicTreeView({
           </div>
         )}
 
+        {/* Cover image & avatar (when configured) */}
+        {(tree.cover_image_url || tree.avatar_url) && (
+          <div className="relative overflow-hidden rounded-[16px] border-[2px] border-[#111] bg-white">
+            {tree.cover_image_url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={tree.cover_image_url}
+                alt={`${tree.title} cover`}
+                className="h-44 w-full object-cover sm:h-52"
+              />
+            )}
+            {tree.avatar_url && (
+              <div className={tree.cover_image_url ? "px-4 pb-3 -mt-8" : "p-4"}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={tree.avatar_url}
+                  alt={ownerDisplayName}
+                  className="h-16 w-16 rounded-full border-[2px] border-[#111] bg-white object-cover"
+                />
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Top Tree Header */}
         <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="font-display text-3xl leading-tight tracking-tight sm:text-5xl">
               {tree.title}
             </h1>
-            <p className="mt-1 text-sm font-bold opacity-80">
-              This tree has {totalBoxes} {totalBoxes === 1 ? "box" : "boxes"}
+            <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-bold opacity-80">
+              <ItemIcon icon={tree.item_icon} className="h-4 w-4" />
+              <span>
+                {totalBoxes} {tree.item_name || "Gift box"}
+                {totalBoxes === 1 ? "" : "s"}
+              </span>
             </p>
             <p className="mt-1 text-xs font-medium opacity-70">
-              Planted by <span className="font-bold">{ownerDisplayName}</span> · {createdDateStr}
+              Hosted by <span className="font-bold">{ownerDisplayName}</span> · {createdDateStr}
+              {tree.deadline_at ? ` · Ends ${new Date(tree.deadline_at).toLocaleDateString()}` : ""}
             </p>
           </div>
 
@@ -308,6 +340,54 @@ export function PublicTreeView({
             </button>
           )}
         </section>
+
+        {tree.description && (
+          <section className="rounded-[16px] border-[2px] border-[#111] bg-white p-4 text-sm leading-relaxed text-[#111]/85">
+            {tree.description}
+          </section>
+        )}
+
+        {(tree.kind === "support" || tree.kind === "fundraiser") && (
+          <div className="rounded-[14px] border border-[#111]/25 bg-[#FFF6E5] px-4 py-2.5 text-xs font-semibold text-[#111]/80">
+            Grove does not verify campaigns. Only contribute to people you trust.
+          </div>
+        )}
+
+        {tree.kind === "fundraiser" &&
+          tree.show_goal_progress &&
+          tree.goal_amount_kobo &&
+          payload.totalRaisedKobo !== null && (
+            <section className="rounded-[16px] border-[2px] border-[#111] bg-white p-4 text-[#111] space-y-2">
+              {(() => {
+                const progress = computeGoalProgress({
+                  totalRaisedKobo: payload.totalRaisedKobo,
+                  goalAmountKobo: tree.goal_amount_kobo,
+                });
+                return (
+                  <>
+                    <div className="flex items-baseline justify-between gap-2 text-sm font-bold tabular-nums">
+                      <span>{formatNaira(payload.totalRaisedKobo)} raised</span>
+                      <span className="text-xs text-[#111]/70">
+                        Goal: {formatNaira(tree.goal_amount_kobo)} ({progress.percent}%)
+                      </span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-valuenow={progress.percent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="h-3 w-full overflow-hidden rounded-full border border-[#111]/25 bg-[#FFF6E5]"
+                    >
+                      <div
+                        className="h-full rounded-full bg-[#7BD389]"
+                        style={{ width: `${progress.percent}%` }}
+                      />
+                    </div>
+                  </>
+                );
+              })()}
+            </section>
+          )}
 
         {tree.is_frozen && (
           <div className="rounded-[20px] border-[2.5px] border-[#111] bg-[#FF6B35]/20 p-4 text-sm font-bold text-[#111]">
@@ -392,10 +472,25 @@ export function PublicTreeView({
               className="nb-btn flex min-h-[52px] items-center justify-center whitespace-nowrap rounded-[20px] px-4 text-base font-bold text-[#111] disabled:opacity-50"
               style={{ backgroundColor: "var(--theme-accent)" }}
             >
-              Drop a Gift
+              {resolveTreeCta(tree.kind, tree.cta_label)}
             </button>
           )}
         </div>
+
+        {/* Public Wall of Supporters (off by default, approved messages only, no amounts) */}
+        {tree.show_public_wall && payload.wallMessages && payload.wallMessages.length > 0 && (
+          <section className="mx-auto max-w-[540px] rounded-[20px] border-[2px] border-[#111] bg-white p-4 text-[#111] space-y-3">
+            <h2 className="font-display text-xl text-[#12372A]">Supporters</h2>
+            <ul className="divide-y divide-[#111]/10">
+              {payload.wallMessages.map((m) => (
+                <li key={m.id} className="py-2.5 text-sm">
+                  <div className="font-bold text-[#111]">{m.giver_name}</div>
+                  <p className="mt-0.5 text-xs text-[#111]/80">&ldquo;{m.message}&rdquo;</p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* Share Card Snapshot & Haptics Toggle */}
         <section className="mx-auto max-w-[540px] rounded-[20px] border-[2px] border-[#111] bg-white p-4 text-[#111]">
@@ -469,10 +564,18 @@ export function PublicTreeView({
         onClose={() => setIsDropOpen(false)}
         treeSlug={tree.slug}
         treeId={tree.id}
+        kind={tree.kind}
         mode={tree.mode}
-        boxPriceKobo={100000}
+        boxPriceKobo={tree.box_price_kobo}
         maxBoxesPerGift={tree.max_boxes_per_gift}
         platformFeePercent={platformFeePercent}
+        itemName={tree.item_name}
+        itemIcon={tree.item_icon}
+        quickPicks={tree.quick_picks}
+        allowCustomAmount={tree.allow_custom_amount}
+        askContributorName={tree.ask_contributor_name}
+        ctaLabel={tree.cta_label}
+        thankYouMessage={tree.thank_you_message}
         tiers={tiers}
         onDemoGiftConfirmed={handleDemoGiftConfirmed}
       />

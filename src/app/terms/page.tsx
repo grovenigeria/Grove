@@ -15,8 +15,17 @@ function getTermsSections(processorName: string): DocSection[] {
       id: "overview",
       title: "1. Using Grove",
       paragraphs: [
-        "By planting a tree or sending a gift on Grove, you agree to use the platform for lawful gifting, appreciation, and celebration.",
-        "You must be at least 18 years old (or have a parent or guardian's permission) to create a tree and request payouts.",
+        "By creating a page or sending a gift, donation, or contribution on Grove, you agree to use the platform for lawful gifting, creator support, and community fundraising.",
+        "You must be at least 18 years old (or have a parent or guardian's permission) to create a page and request payouts.",
+      ],
+    },
+    {
+      id: "prohibited-uses",
+      title: "2. Prohibited Uses [Lawyer Review Required]",
+      paragraphs: [
+        "[FLAG FOR LEGAL REVIEW: Counsel must review and finalize this Prohibited Uses section prior to launch.]",
+        "You may not use Grove for fraud, deceptive or misleading appeals, impersonation, money laundering, terrorist financing, pyramid or investment schemes, illegal goods or services, or any activity that violates Nigerian law.",
+        "Grove does not independently verify support or fundraiser campaigns. Misrepresenting the purpose of a campaign or diverting funds away from the stated purpose will result in immediate account suspension, frozen payouts, and reporting to relevant authorities where required.",
       ],
     },
     {

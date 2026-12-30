@@ -240,6 +240,33 @@ export function getMinPayoutKobo(): number {
   return getMinPayoutNaira() * 100;
 }
 
+export function getMinUnitPriceNaira(): number {
+  const raw = Number(process.env.MIN_UNIT_PRICE_NAIRA ?? "500");
+  return Number.isFinite(raw) && raw >= 100 ? Math.floor(raw) : 500;
+}
+
+export function getMinUnitPriceKobo(): number {
+  return getMinUnitPriceNaira() * 100;
+}
+
+export function getMaxUnitPriceNaira(): number {
+  const raw = Number(process.env.MAX_UNIT_PRICE_NAIRA ?? "100000");
+  return Number.isFinite(raw) && raw >= getMinUnitPriceNaira() ? Math.floor(raw) : 100000;
+}
+
+export function getMaxUnitPriceKobo(): number {
+  return getMaxUnitPriceNaira() * 100;
+}
+
+export function getMinCustomAmountNaira(): number {
+  const raw = Number(process.env.MIN_CUSTOM_AMOUNT_NAIRA ?? "500");
+  return Number.isFinite(raw) && raw >= 100 ? Math.floor(raw) : 500;
+}
+
+export function getMinCustomAmountKobo(): number {
+  return getMinCustomAmountNaira() * 100;
+}
+
 export function getRecentAuthMaxAgeMs(): number {
   const raw = Number(process.env.RECENT_AUTH_MAX_AGE_MINUTES ?? "15");
   const mins = Number.isFinite(raw) && raw >= 1 && raw <= 1440 ? raw : 15;

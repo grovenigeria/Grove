@@ -2,7 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { FIXED_BOX_PRICE_KOBO, getMaxBoxesPerGift } from "@/lib/env";
+import {
+  getMaxBoxesPerGift,
+  getMaxUnitPriceNaira,
+  getMinCustomAmountNaira,
+  getMinUnitPriceNaira,
+} from "@/lib/env";
+import {
+  getDefaultCtaForKind,
+  isValidItemIcon,
+  normalizeQuickPicks,
+} from "@/lib/tree-config";
 import { isValidSlug, sanitizeUserText } from "@/lib/security";
 import { isBlockedSlugOrTitle } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
@@ -26,6 +36,7 @@ const createTreeSchema = z
       .max(30)
       .transform((v) => v.toLowerCase().trim())
       .optional(),
+    kind: z.enum(["gift", "support", "fundraiser"]).default("gift"),
     purpose: z
       .enum([
         "thank",
@@ -37,9 +48,21 @@ const createTreeSchema = z
         "other",
       ])
       .default("thank"),
+    description: z.string().max(500).nullable().optional(),
+    itemName: z.string().min(1).max(30).optional(),
+    itemIcon: z.string().max(24).optional(),
+    unitPriceNaira: z.number().int().optional(),
+    quickPicks: z.array(z.number().int().min(1)).min(1).max(6).optional(),
+    allowCustomAmount: z.boolean().default(false),
+    deadlineAt: z.string().datetime().nullable().optional(),
+    ctaLabel: z.string().max(40).nullable().optional(),
+    thankYouMessage: z.string().max(240).nullable().optional(),
+    askContributorName: z.enum(["optional", "required"]).default("optional"),
+    showPublicWall: z.boolean().default(false),
+    showGoalProgress: z.boolean().default(false),
     theme: z.enum(["pop", "calm", "festive"]).default("pop"),
     mode: z.enum(["boxes", "tiers"]).default("boxes"),
-    boxPriceNaira: z.number().int().optional(), // ignored; server enforces FIXED_BOX_PRICE_KOBO
+    boxPriceNaira: z.number().int().optional(),
     maxBoxesPerGift: z.number().int().min(1).optional(),
     showOnLeaderboard: z.boolean().default(true),
     goalNaira: z.number().int().min(1000).max(50000000).nullable().optional(),
@@ -83,6 +106,9 @@ export async function GET(req: NextRequest) {
       activeSlug: treeRes.data?.slug ?? null,
       username: userRes.data?.username ?? metaUsername ?? null,
       maxBoxesPerGift: getMaxBoxesPerGift(),
+      minUnitPriceNaira: getMinUnitPriceNaira(),
+      maxUnitPriceNaira: getMaxUnitPriceNaira(),
+      minCustomAmountNaira: getMinCustomAmountNaira(),
     });
   }
 
@@ -177,8 +203,23 @@ export async function POST(req: NextRequest) {
   }
 
   const serverMaxBoxes = getMaxBoxesPerGift();
+  const minUnitNaira = getMinUnitPriceNaira();
+  const maxUnitNaira = getMaxUnitPriceNaira();
   const {
+    kind,
     purpose,
+    description,
+    itemName,
+    itemIcon,
+    unitPriceNaira,
+    quickPicks,
+    allowCustomAmount,
+    deadlineAt,
+    ctaLabel,
+    thankYouMessage,
+    askContributorName,
+    showPublicWall,
+    showGoalProgress,
     theme,
     mode,
     maxBoxesPerGift: requestedMaxBoxes,
@@ -191,6 +232,29 @@ export async function POST(req: NextRequest) {
     serverMaxBoxes
   );
   const cleanTitle = sanitizeUserText(parsed.data.title, 60);
+  const cleanDescription = description ? sanitizeUserText(description, 500) : null;
+  if ((kind === "support" || kind === "fundraiser") && (!cleanDescription || cleanDescription.length < 40)) {
+    return NextResponse.json(
+      { error: "Support and fundraiser pages require a description of at least 40 characters." },
+      { status: 400 }
+    );
+  }
+
+  const resolvedUnitNaira = unitPriceNaira ?? 1000;
+  if (resolvedUnitNaira < minUnitNaira || resolvedUnitNaira > maxUnitNaira) {
+    return NextResponse.json(
+      {
+        error: `Unit price must be between ₦${minUnitNaira.toLocaleString()} and ₦${maxUnitNaira.toLocaleString()}.`,
+      },
+      { status: 400 }
+    );
+  }
+
+  const cleanItemName = itemName ? sanitizeUserText(itemName, 30) : "Gift box";
+  const resolvedIcon = itemIcon && isValidItemIcon(itemIcon) ? itemIcon : "gift";
+  const resolvedQuickPicks = normalizeQuickPicks(quickPicks, maxBoxesPerGift);
+  const cleanCta = ctaLabel ? sanitizeUserText(ctaLabel, 40) : getDefaultCtaForKind(kind);
+  const cleanThankYou = thankYouMessage ? sanitizeUserText(thankYouMessage, 240) : null;
 
   const admin = createAdminClient();
   if (!admin) {
@@ -287,10 +351,22 @@ export async function POST(req: NextRequest) {
       owner_id: user.id,
       slug: resolvedSlug,
       title: cleanTitle,
+      kind,
       purpose,
+      description: cleanDescription,
+      item_name: cleanItemName || "Gift box",
+      item_icon: resolvedIcon,
+      quick_picks: resolvedQuickPicks,
+      allow_custom_amount: allowCustomAmount,
+      deadline_at: deadlineAt ?? null,
+      cta_label: cleanCta,
+      thank_you_message: cleanThankYou,
+      ask_contributor_name: askContributorName,
+      show_public_wall: showPublicWall,
+      show_goal_progress: showGoalProgress,
       theme,
       mode,
-      box_price_kobo: FIXED_BOX_PRICE_KOBO,
+      box_price_kobo: resolvedUnitNaira * 100,
       max_boxes_per_gift: maxBoxesPerGift,
       show_on_leaderboard: showOnLeaderboard,
       goal_amount_kobo: goalNaira ? goalNaira * 100 : null,

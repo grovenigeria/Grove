@@ -72,7 +72,7 @@ const FEATURE_ROWS = [
     lines: [
       "Pop: warm cream and tangerine for everyday gifting.",
       "Calm: soft off-white and sage for weddings and memorials.",
-      "Festive: deep forest green for Christmas and Eid.",
+      "Forest: deep forest green for celebrations and milestones.",
     ],
     bg: "#12372A",
     dark: true,

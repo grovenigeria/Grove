@@ -8,9 +8,9 @@ import { TopTreesSection } from "@/components/home/TopTreesSection";
 import { HomeRestSections } from "@/components/home/HomeRestSections";
 
 export const metadata: Metadata = {
-  title: "Grove — Wetin you carry for me?",
+  title: "Grove — Collect gifts, donations and contributions with one link",
   description:
-    "Send a gift they can see. Your name and wish hang on their tree. No app, no login.",
+    "Collect gifts, donations and contributions with one link. Supporters leave their name and a note—no app, no login.",
 };
 
 export default function HomePage() {

@@ -166,7 +166,7 @@ export function NewsletterStrip() {
             Get the next tree first.
           </h2>
           <p className="mt-3 max-w-md font-body text-[17px] leading-[1.55] font-medium text-[#111]/90 md:text-[18px]">
-            New themes and seasonal trees. One email a month, max.
+            New themes and product updates. One email a month, max.
           </p>
 
           {/* Desktop Handwritten Note (>= 1024px) directly under subline */}

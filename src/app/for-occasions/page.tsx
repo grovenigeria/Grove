@@ -6,9 +6,9 @@ import { ArtSlot } from "@/components/ArtSlot";
 import { WavyDivider } from "@/components/WavyDivider";
 
 export const metadata: Metadata = {
-  title: "Grove for Occasions — Weddings, Graduations, Christmas & Eid, Thank-yous",
+  title: "Grove for Occasions — Weddings, Graduations, Celebrations & Thank-yous",
   description:
-    "Use Grove for weddings, graduations, Christmas and Eid gifting, farewells, and thanking teachers or mentors.",
+    "Collect gifts, donations and contributions with one link for weddings, graduations, celebrations, farewells, and thanking teachers or mentors.",
 };
 
 const OCCASIONS = [
@@ -29,10 +29,10 @@ const OCCASIONS = [
     slot: "/Tree-growth-3.png",
   },
   {
-    id: "christmas-eid",
-    title: "Christmas & Eid",
-    desc: "Switch on the Forest deep-green theme for family and friends to send seasonal gifts.",
-    purpose: "christmas-eid",
+    id: "celebrations",
+    title: "Celebrations & milestones",
+    desc: "Switch on the Forest deep-green theme for birthdays, family reunions, or community milestones.",
+    purpose: "festive",
     bg: "#12372A",
     dark: true,
     slot: "/Tree-growth-3.png",

@@ -3,7 +3,14 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sanitizeUserText } from "@/lib/security";
-import { getMaxBoxesPerGift, getMinPayoutKobo } from "@/lib/env";
+import {
+  getMaxBoxesPerGift,
+  getMaxUnitPriceKobo,
+  getMinCustomAmountNaira,
+  getMinPayoutKobo,
+  getMinUnitPriceKobo,
+} from "@/lib/env";
+import { isValidItemIcon, normalizeQuickPicks } from "@/lib/tree-config";
 import { computeOwnerAvailableBalanceKobo, getGiftOwnerReceivesKobo } from "@/lib/owner-balance";
 import { isBlockedSlugOrTitle } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
@@ -11,8 +18,25 @@ import { logAuditEvent } from "@/lib/logger";
 
 const patchTreeSchema = z
   .object({
-    action: z.enum(["update_tree", "toggle_gift_hidden"]).default("update_tree"),
+    action: z
+      .enum(["update_tree", "toggle_gift_hidden", "toggle_wall_approved"])
+      .default("update_tree"),
     title: z.string().min(3).max(60).optional(),
+    kind: z.enum(["gift", "support", "fundraiser"]).optional(),
+    description: z.string().max(500).nullable().optional(),
+    item_name: z.string().min(1).max(30).optional(),
+    item_icon: z.string().max(24).optional(),
+    box_price_kobo: z.number().int().optional(),
+    quick_picks: z.array(z.number().int().min(1)).min(1).max(6).optional(),
+    allow_custom_amount: z.boolean().optional(),
+    deadline_at: z.string().datetime().nullable().optional(),
+    cta_label: z.string().max(40).nullable().optional(),
+    thank_you_message: z.string().max(240).nullable().optional(),
+    ask_contributor_name: z.enum(["optional", "required"]).optional(),
+    show_public_wall: z.boolean().optional(),
+    show_goal_progress: z.boolean().optional(),
+    cover_image_url: z.string().url().max(500).nullable().optional(),
+    avatar_url: z.string().url().max(500).nullable().optional(),
     is_amounts_public: z.boolean().optional(),
     include_wishes_on_share: z.boolean().optional(),
     show_on_leaderboard: z.boolean().optional(),
@@ -21,6 +45,7 @@ const patchTreeSchema = z
     max_boxes_per_gift: z.number().int().min(1).optional(),
     giftId: z.string().uuid().optional(),
     isHidden: z.boolean().optional(),
+    wallApproved: z.boolean().optional(),
   })
   .strict();
 
@@ -123,6 +148,9 @@ export async function GET(
       totalBoxes,
       giftCount: gifts.length,
       minPayoutKobo: getMinPayoutKobo(),
+      minUnitPriceKobo: getMinUnitPriceKobo(),
+      maxUnitPriceKobo: getMaxUnitPriceKobo(),
+      minCustomAmountNaira: getMinCustomAmountNaira(),
     },
   });
 }
@@ -154,7 +182,7 @@ export async function PATCH(
 
   const { data: tree } = await admin
     .from("trees")
-    .select("id, owner_id")
+    .select("id, owner_id, kind, description")
     .eq("slug", slug)
     .is("deleted_at", null)
     .maybeSingle();
@@ -189,6 +217,17 @@ export async function PATCH(
     return NextResponse.json({ ok: true });
   }
 
+  if (data.action === "toggle_wall_approved" && data.giftId) {
+    await admin
+      .from("gifts")
+      .update({ wall_approved: Boolean(data.wallApproved) })
+      .eq("id", data.giftId)
+      .eq("tree_id", tree.id)
+      .eq("is_public_supporter", true);
+
+    return NextResponse.json({ ok: true });
+  }
+
   const updateFields: Record<string, unknown> = {};
   if (typeof data.title === "string") {
     const cleanTitle = sanitizeUserText(data.title, 60);
@@ -197,6 +236,97 @@ export async function PATCH(
       return NextResponse.json({ error: blockReason }, { status: 400 });
     }
     updateFields.title = cleanTitle;
+  }
+
+  const nextKind = data.kind ?? (tree.kind as string | undefined) ?? "gift";
+  const nextDescription =
+    data.description !== undefined
+      ? data.description
+        ? sanitizeUserText(data.description, 500)
+        : null
+      : (tree.description as string | null | undefined) ?? null;
+
+  if (
+    (nextKind === "support" || nextKind === "fundraiser") &&
+    (!nextDescription || nextDescription.length < 40)
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Support and fundraiser pages require a description of at least 40 characters.",
+      },
+      { status: 400 }
+    );
+  }
+
+  if (data.kind !== undefined) {
+    updateFields.kind = data.kind;
+  }
+  if (data.description !== undefined) {
+    updateFields.description = nextDescription;
+  }
+  if (typeof data.item_name === "string") {
+    const cleanItem = sanitizeUserText(data.item_name, 30);
+    if (!cleanItem) {
+      return NextResponse.json({ error: "Item name cannot be empty." }, { status: 400 });
+    }
+    updateFields.item_name = cleanItem;
+  }
+  if (typeof data.item_icon === "string") {
+    if (!isValidItemIcon(data.item_icon)) {
+      return NextResponse.json({ error: "Invalid item icon." }, { status: 400 });
+    }
+    updateFields.item_icon = data.item_icon;
+  }
+  if (typeof data.box_price_kobo === "number") {
+    const minUnit = getMinUnitPriceKobo();
+    const maxUnit = getMaxUnitPriceKobo();
+    if (data.box_price_kobo < minUnit || data.box_price_kobo > maxUnit) {
+      return NextResponse.json(
+        {
+          error: `Unit price must be between ₦${(minUnit / 100).toLocaleString()} and ₦${(maxUnit / 100).toLocaleString()}.`,
+        },
+        { status: 400 }
+      );
+    }
+    updateFields.box_price_kobo = data.box_price_kobo;
+  }
+  if (Array.isArray(data.quick_picks)) {
+    updateFields.quick_picks = normalizeQuickPicks(
+      data.quick_picks,
+      getMaxBoxesPerGift()
+    );
+  }
+  if (typeof data.allow_custom_amount === "boolean") {
+    updateFields.allow_custom_amount = data.allow_custom_amount;
+  }
+  if (data.deadline_at !== undefined) {
+    updateFields.deadline_at = data.deadline_at;
+  }
+  if (data.cta_label !== undefined) {
+    updateFields.cta_label = data.cta_label
+      ? sanitizeUserText(data.cta_label, 40)
+      : null;
+  }
+  if (data.thank_you_message !== undefined) {
+    updateFields.thank_you_message = data.thank_you_message
+      ? sanitizeUserText(data.thank_you_message, 240)
+      : null;
+  }
+  if (data.ask_contributor_name !== undefined) {
+    updateFields.ask_contributor_name = data.ask_contributor_name;
+  }
+  if (typeof data.show_public_wall === "boolean") {
+    updateFields.show_public_wall = data.show_public_wall;
+  }
+  if (typeof data.show_goal_progress === "boolean") {
+    updateFields.show_goal_progress = data.show_goal_progress;
+  }
+  if (data.cover_image_url !== undefined) {
+    updateFields.cover_image_url = data.cover_image_url;
+  }
+  if (data.avatar_url !== undefined) {
+    updateFields.avatar_url = data.avatar_url;
   }
   if (typeof data.is_amounts_public === "boolean") {
     updateFields.is_amounts_public = data.is_amounts_public;

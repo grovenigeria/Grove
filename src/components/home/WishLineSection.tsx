@@ -18,7 +18,7 @@ const WISH_CARDS: WishCardData[] = [
   {
     id: "tunde",
     name: "Tunde",
-    wish: "Happy Christmas, Mama. You carried us through every single term and never complained once.",
+    wish: "Thank you, Mama. You carried us through every single term and never complained once.",
     restTilt: -2.2,
     widthClass: "w-[78vw] md:w-64",
     bg: "#FFF6E5",

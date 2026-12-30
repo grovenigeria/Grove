@@ -14,7 +14,7 @@ interface DemoTreeCardProps {
 
 const PINNED_WISHES = [
   {
-    text: "Happy Christmas, Mama. You carried us.",
+    text: "Thank you, Mama. You carried us.",
     author: "Tunde",
     positionClass: "left-0 top-6 sm:-left-2 sm:top-10",
   },

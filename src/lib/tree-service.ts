@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getMaxBoxesPerGift } from "@/lib/env";
-import type { PublicGift, PublicTreePayload, TreeRecord } from "@/lib/types";
+import type { PublicGift, PublicTreePayload, PublicWallMessage, TreeRecord } from "@/lib/types";
 
 export async function getPublicTreePayload(
   slug: string
@@ -35,9 +35,17 @@ export async function getPublicTreePayload(
   if (!treeData) return null;
   const tree = {
     ...treeData,
+    kind: treeData.kind === "support" || treeData.kind === "fundraiser" ? treeData.kind : "gift",
     mode: treeData.mode === "tiers" ? "tiers" : "boxes",
     box_price_kobo: Number(treeData.box_price_kobo || 100000),
     max_boxes_per_gift: Number(treeData.max_boxes_per_gift || getMaxBoxesPerGift()),
+    item_name: treeData.item_name || "Gift box",
+    item_icon: treeData.item_icon || "gift",
+    quick_picks: Array.isArray(treeData.quick_picks) ? treeData.quick_picks : [1, 3, 5, 10],
+    allow_custom_amount: Boolean(treeData.allow_custom_amount),
+    ask_contributor_name: treeData.ask_contributor_name === "required" ? "required" : "optional",
+    show_public_wall: Boolean(treeData.show_public_wall),
+    show_goal_progress: Boolean(treeData.show_goal_progress),
   } as TreeRecord;
 
   let isOwner = false;
@@ -62,7 +70,7 @@ export async function getPublicTreePayload(
     admin
       .from("gifts")
       .select(
-        "id, tree_id, tier_id, giver_name, is_anonymous, message, ornament_type, quantity, slot_index, is_hidden, created_at, amount_kobo"
+        "id, tree_id, tier_id, giver_name, is_anonymous, message, ornament_type, quantity, slot_index, is_hidden, is_public_supporter, wall_approved, created_at, amount_kobo"
       )
       .eq("tree_id", tree.id)
       .eq("status", "confirmed")
@@ -76,9 +84,12 @@ export async function getPublicTreePayload(
   ]);
 
   const rawGifts = giftsRes.data ?? [];
-  const showAmounts = Boolean(tree.is_amounts_public || isOwner);
+  const showGiftAmounts = Boolean(tree.is_amounts_public || isOwner);
+  const showGoalTotal = Boolean(
+    showGiftAmounts || (tree.kind === "fundraiser" && tree.show_goal_progress)
+  );
 
-  const totalRaisedKobo = showAmounts
+  const totalRaisedKobo = showGoalTotal
     ? rawGifts.reduce((sum, g) => sum + Number(g.amount_kobo || 0), 0)
     : null;
 
@@ -97,8 +108,27 @@ export async function getPublicTreePayload(
     slot_index: g.slot_index,
     is_hidden: g.is_hidden,
     created_at: g.created_at,
-    ...(showAmounts ? { amount_kobo: g.amount_kobo } : {}),
+    ...(showGiftAmounts ? { amount_kobo: g.amount_kobo } : {}),
   }));
+
+  // Public wall of supporters: off by default, shows only owner-approved + contributor-opted-in messages, never amounts
+  const wallMessages: PublicWallMessage[] = tree.show_public_wall
+    ? rawGifts
+        .filter(
+          (g) =>
+            !g.is_anonymous &&
+            Boolean(g.is_public_supporter) &&
+            Boolean(g.wall_approved) &&
+            Boolean(g.message && g.message.trim().length > 0)
+        )
+        .map((g) => ({
+          id: g.id,
+          giver_name: g.giver_name,
+          message: String(g.message),
+          created_at: g.created_at,
+        }))
+        .reverse()
+    : [];
 
   const ownerDisplayName =
     ownerRes.data?.display_name ||
@@ -110,6 +140,7 @@ export async function getPublicTreePayload(
     ownerDisplayName,
     tiers: tiersRes.data ?? [],
     gifts,
+    wallMessages,
     totalRaisedKobo,
     giftCount: gifts.length,
     totalBoxes,

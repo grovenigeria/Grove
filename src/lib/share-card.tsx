@@ -26,7 +26,7 @@ const PURPOSE_BADGES: Record<TreePurpose, string> = {
   creator: "CREATOR GROVE",
   group: "GROUP GROVE",
   wedding: "WEDDING GROVE",
-  festive: "FESTIVE GROVE",
+  festive: "CELEBRATION GROVE",
   graduation: "GRADUATION GROVE",
   other: "GIFT GROVE",
 };
@@ -411,12 +411,12 @@ export async function renderGenericGroveShareCard(
           <div
             style={{
               fontFamily: "Caprasimo",
-              fontSize: format === "story" ? "76px" : "58px",
-              lineHeight: 1.06,
+              fontSize: format === "story" ? "64px" : "48px",
+              lineHeight: 1.08,
               color: "#FFF6E5",
             }}
           >
-            Send a gift they can see.
+            Collect gifts, donations and contributions with one link.
           </div>
           <div
             style={{

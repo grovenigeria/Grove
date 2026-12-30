@@ -41,9 +41,9 @@ const appUrl = (
 
 export const metadata: Metadata = {
   metadataBase: new URL(appUrl),
-  title: "Grove - Send a gift they can see",
+  title: "Grove — Collect gifts, donations and contributions with one link",
   description:
-    "Drop a gift on someone's tree. Your name and your wish hang there for good. No app, no login.",
+    "Collect gifts, donations and contributions with one link. Supporters leave their name and a note—no app, no login.",
   icons: {
     icon: [
       { url: "/icon.svg?v=2", type: "image/svg+xml" },
@@ -52,9 +52,9 @@ export const metadata: Metadata = {
     apple: [{ url: "/apple-icon.png?v=2", sizes: "180x180", type: "image/png" }],
   },
   openGraph: {
-    title: "Grove - Send a gift they can see",
+    title: "Grove — Collect gifts, donations and contributions with one link",
     description:
-      "Drop a gift on someone's tree. Your name and your wish hang there for good. No app, no login.",
+      "Collect gifts, donations and contributions with one link. Supporters leave their name and a note—no app, no login.",
     type: "website",
     url: appUrl,
     images: [
@@ -62,15 +62,15 @@ export const metadata: Metadata = {
         url: `${appUrl}/opengraph-image?v=2`,
         width: 1200,
         height: 630,
-        alt: "Grove - Send a gift they can see",
+        alt: "Grove — Collect gifts, donations and contributions with one link",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Grove - Send a gift they can see",
+    title: "Grove — Collect gifts, donations and contributions with one link",
     description:
-      "Drop a gift on someone's tree. Your name and your wish hang there for good. No app, no login.",
+      "Collect gifts, donations and contributions with one link. Supporters leave their name and a note—no app, no login.",
     images: [`${appUrl}/twitter-image?v=2`],
   },
 };

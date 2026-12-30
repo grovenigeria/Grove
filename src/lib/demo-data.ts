@@ -64,7 +64,7 @@ export const DEMO_TREE_PAYLOAD: PublicTreePayload = {
       quantity: 10,
       giver_name: "Tunde",
       is_anonymous: false,
-      message: "Happy Christmas, Mama. You carried us.",
+      message: "Thank you, Mama. You carried us.",
       slot_index: 0,
       is_hidden: false,
       created_at: "2026-12-10T10:00:00.000Z",

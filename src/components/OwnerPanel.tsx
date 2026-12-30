@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { toPng } from "html-to-image";
 import { CheckCircle2, Copy, Download, Eye, EyeOff, Gift } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
-import type { OwnerTreePayload } from "@/lib/types";
+import type { ContributorNamePolicy, ItemIconId, OwnerTreePayload, TreeKind } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
 import { getGiftOwnerReceivesKobo, getGiftPaidKobo } from "@/lib/owner-balance";
 import {
@@ -16,6 +16,9 @@ import {
 } from "@/lib/bank-resolver";
 import { findNigerianBank } from "@/lib/nigerian-banks";
 import { createClient } from "@/lib/supabase/client";
+import { SAFE_ITEM_ICONS, TREE_KINDS } from "@/lib/tree-config";
+import { buildCsv } from "@/lib/csv";
+import { ItemIcon } from "./ItemIcon";
 import { BankSelect } from "./ui/bank-select";
 import { useToast } from "./ToastProvider";
 import { LoadErrorCard, OwnerPanelSkeleton } from "./ui/skeletons";
@@ -86,8 +89,22 @@ export function OwnerPanel({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [highlightedGiftIds, setHighlightedGiftIds] = useState<Set<string>>(new Set());
 
-  // Edit title state
+  // Extended tree settings state
   const [editTitle, setEditTitle] = useState("");
+  const [editKind, setEditKind] = useState<TreeKind>("gift");
+  const [editDescription, setEditDescription] = useState("");
+  const [editItemName, setEditItemName] = useState("Gift box");
+  const [editItemIcon, setEditItemIcon] = useState<ItemIconId>("gift");
+  const [editUnitPriceNaira, setEditUnitPriceNaira] = useState(1000);
+  const [editQuickPicksText, setEditQuickPicksText] = useState("1, 3, 5, 10");
+  const [editAllowCustomAmount, setEditAllowCustomAmount] = useState(false);
+  const [editGoalNaira, setEditGoalNaira] = useState("");
+  const [editDeadlineDate, setEditDeadlineDate] = useState("");
+  const [editCtaLabel, setEditCtaLabel] = useState("");
+  const [editThankYou, setEditThankYou] = useState("");
+  const [editAskName, setEditAskName] = useState<ContributorNamePolicy>("optional");
+  const [uploadingMedia, setUploadingMedia] = useState<"cover" | "avatar" | null>(null);
+  const settingsInitializedRef = useRef(false);
 
   // Bank settings state
   const [bankState, setBankState] = useState<BankVerificationState>({
@@ -202,7 +219,28 @@ export function OwnerPanel({
         }
 
         setData(json);
-        setEditTitle((prev) => prev || json.tree.title);
+        if (!settingsInitializedRef.current) {
+          settingsInitializedRef.current = true;
+          setEditTitle(json.tree.title);
+          setEditKind(json.tree.kind ?? "gift");
+          setEditDescription(json.tree.description ?? "");
+          setEditItemName(json.tree.item_name ?? "Gift box");
+          setEditItemIcon(json.tree.item_icon ?? "gift");
+          setEditUnitPriceNaira(Math.round(Number(json.tree.box_price_kobo || 100000) / 100));
+          setEditQuickPicksText((json.tree.quick_picks ?? [1, 3, 5, 10]).join(", "));
+          setEditAllowCustomAmount(Boolean(json.tree.allow_custom_amount));
+          setEditGoalNaira(
+            json.tree.goal_amount_kobo
+              ? String(Math.round(json.tree.goal_amount_kobo / 100))
+              : ""
+          );
+          setEditDeadlineDate(
+            json.tree.deadline_at ? json.tree.deadline_at.slice(0, 10) : ""
+          );
+          setEditCtaLabel(json.tree.cta_label ?? "");
+          setEditThankYou(json.tree.thank_you_message ?? "");
+          setEditAskName(json.tree.ask_contributor_name ?? "optional");
+        }
         onDataSync?.(json, nextBankSummary, newlyAdded);
       } catch {
         if (!options?.silent) setLoadError(true);
@@ -333,12 +371,96 @@ export function OwnerPanel({
     const res = await fetch(`/api/trees/${slug}/owner`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ gift_id: giftId, is_hidden: !currentlyHidden }),
+      body: JSON.stringify({
+        action: "toggle_gift_hidden",
+        giftId,
+        isHidden: !currentlyHidden,
+      }),
     });
     if (res.ok) {
       showToast(currentlyHidden ? "Ornament visible again." : "Ornament hidden.", "info");
       await fetchOwnerData({ silent: true });
       onVisibilityChanged();
+    }
+  }
+
+  async function handleToggleWallApproved(giftId: string, currentlyApproved: boolean) {
+    const res = await fetch(`/api/trees/${slug}/owner`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "toggle_wall_approved",
+        giftId,
+        wallApproved: !currentlyApproved,
+      }),
+    });
+    if (res.ok) {
+      showToast(
+        currentlyApproved
+          ? "Removed from public supporters wall."
+          : "Approved for public supporters wall.",
+        "info"
+      );
+      await fetchOwnerData({ silent: true });
+      onVisibilityChanged();
+    }
+  }
+
+  function handleExportGiftsCsv() {
+    if (!data || data.gifts.length === 0) return;
+    const headers = [
+      "Date",
+      "Contributor",
+      "Anonymous",
+      "Units",
+      "You Receive (NGN)",
+      "Giver Paid (NGN)",
+      "Message",
+    ];
+    const rows = data.gifts.map((g) => [
+      new Date(g.created_at).toISOString(),
+      g.is_anonymous ? "Anonymous" : g.giver_name,
+      g.is_anonymous ? "yes" : "no",
+      g.quantity || 1,
+      Math.round(getGiftOwnerReceivesKobo(g) / 100),
+      Math.round(getGiftPaidKobo(g) / 100),
+      g.message ?? "",
+    ]);
+    const csv = buildCsv(headers, rows);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${slug}-contributions.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("CSV exported!", "success");
+  }
+
+  async function handleUploadMedia(kind: "cover" | "avatar", file: File | null) {
+    if (!file) return;
+    setUploadingMedia(kind);
+    try {
+      const form = new FormData();
+      form.append("kind", kind);
+      form.append("file", file);
+      const res = await fetch(`/api/trees/${slug}/media`, {
+        method: "POST",
+        body: form,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast(
+          kind === "cover" ? "Cover image updated." : "Avatar updated.",
+          "success"
+        );
+        await fetchOwnerData({ silent: true });
+        onVisibilityChanged();
+      } else {
+        showToast(json.error || "Could not upload image.", "error");
+      }
+    } finally {
+      setUploadingMedia(null);
     }
   }
 
@@ -400,22 +522,93 @@ export function OwnerPanel({
     }
   }
 
+  async function handleTogglePublicWall() {
+    if (!data) return;
+    const next = !Boolean(data.tree.show_public_wall);
+    const res = await fetch(`/api/trees/${slug}/owner`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ show_public_wall: next }),
+    });
+    if (res.ok) {
+      showToast(
+        next
+          ? "Public wall of supporters is enabled."
+          : "Public wall of supporters is hidden.",
+        "info"
+      );
+      await fetchOwnerData({ silent: true });
+      onVisibilityChanged();
+    }
+  }
+
+  async function handleToggleGoalProgress() {
+    if (!data) return;
+    const next = !Boolean(data.tree.show_goal_progress);
+    const res = await fetch(`/api/trees/${slug}/owner`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ show_goal_progress: next }),
+    });
+    if (res.ok) {
+      showToast(
+        next ? "Goal progress bar is now public." : "Goal progress bar hidden.",
+        "info"
+      );
+      await fetchOwnerData({ silent: true });
+      onVisibilityChanged();
+    }
+  }
+
   async function handleSaveTreeDetails(e: React.FormEvent) {
     e.preventDefault();
+    if ((editKind === "support" || editKind === "fundraiser") && editDescription.trim().length < 40) {
+      showToast(
+        "Support and fundraiser pages require a description of at least 40 characters.",
+        "error"
+      );
+      return;
+    }
+
+    const parsedQuickPicks = editQuickPicksText
+      .split(",")
+      .map((s) => Math.floor(Number(s.trim())))
+      .filter((n) => Number.isFinite(n) && n >= 1);
+
+    const parsedGoalKobo = editGoalNaira.trim()
+      ? Math.round(Number(editGoalNaira) * 100)
+      : null;
+
     setSavingSettings(true);
     try {
       const tRes = await fetch(`/api/trees/${slug}/owner`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: editTitle }),
+        body: JSON.stringify({
+          title: editTitle,
+          kind: editKind,
+          description: editDescription.trim() || null,
+          item_name: editItemName.trim() || "Gift box",
+          item_icon: editItemIcon,
+          box_price_kobo: Math.round(Number(editUnitPriceNaira) * 100),
+          quick_picks: parsedQuickPicks.length > 0 ? parsedQuickPicks : [1, 3, 5, 10],
+          allow_custom_amount: editAllowCustomAmount,
+          goal_amount_kobo: parsedGoalKobo,
+          deadline_at: editDeadlineDate
+            ? new Date(`${editDeadlineDate}T23:59:59.000Z`).toISOString()
+            : null,
+          cta_label: editCtaLabel.trim() || null,
+          thank_you_message: editThankYou.trim() || null,
+          ask_contributor_name: editAskName,
+        }),
       });
-
+      const json = await tRes.json().catch(() => ({}));
       if (tRes.ok) {
-        showToast("Tree title updated.", "success");
+        showToast("Page settings updated.", "success");
         await fetchOwnerData({ silent: true });
         onVisibilityChanged();
       } else {
-        showToast("Could not save title.", "error");
+        showToast(json.error || "Could not save settings.", "error");
       }
     } finally {
       setSavingSettings(false);
@@ -661,16 +854,28 @@ export function OwnerPanel({
       {/* Recent Gifts Timeline (My tree tab) */}
       {showTreeSection && (
         <div className={`${PRIMARY_CARD} p-5 sm:p-6`}>
-          <div className="flex items-center justify-between gap-2 pb-4 border-b border-[#111]/10">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#111]/10">
             <div>
               <h2 className="font-display text-2xl text-[#12372A]">Recent gifts</h2>
               <p className="text-xs text-[#111]/60">
-                Updates live as gifts arrive on your tree
+                Updates live as contributions arrive
               </p>
             </div>
-            <span className="rounded-full border border-[#111]/20 bg-[#FFF6E5] px-3 py-1 text-xs font-bold tabular-nums text-[#12372A]">
-              {gifts.length} {gifts.length === 1 ? "gift" : "gifts"}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full border border-[#111]/20 bg-[#FFF6E5] px-3 py-1 text-xs font-bold tabular-nums text-[#12372A]">
+                {gifts.length} {gifts.length === 1 ? "gift" : "gifts"}
+              </span>
+              {gifts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExportGiftsCsv}
+                  className={`${BTN_SECONDARY} min-h-[36px] px-3 text-xs`}
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Export CSV</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {gifts.length === 0 ? (
@@ -739,24 +944,41 @@ export function OwnerPanel({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleToggleHide(g.id, g.is_hidden)}
-                      aria-label={g.is_hidden ? "Unhide gift" : "Hide gift"}
-                      className={`${BTN_SECONDARY} shrink-0 px-3.5 text-xs`}
-                    >
-                      {g.is_hidden ? (
-                        <>
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Unhide</span>
-                        </>
-                      ) : (
-                        <>
-                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Hide</span>
-                        </>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {g.is_public_supporter && g.message && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleWallApproved(g.id, Boolean(g.wall_approved))
+                          }
+                          className={`min-h-[38px] rounded-[10px] border px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                            g.wall_approved
+                              ? "border-[#12372A]/30 bg-[#ECF8EF] text-[#125B33]"
+                              : "border-[#111]/25 bg-white text-[#111] hover:bg-[#FAF6EE]"
+                          }`}
+                        >
+                          {g.wall_approved ? "On public wall" : "Approve for wall"}
+                        </button>
                       )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleHide(g.id, g.is_hidden)}
+                        aria-label={g.is_hidden ? "Unhide gift" : "Hide gift"}
+                        className={`${BTN_SECONDARY} shrink-0 px-3.5 text-xs`}
+                      >
+                        {g.is_hidden ? (
+                          <>
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Unhide</span>
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Hide</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </Wrapper>
                 );
               })}
@@ -1078,36 +1300,294 @@ export function OwnerPanel({
                   className="h-5 w-5 shrink-0 accent-[#12372A]"
                 />
               </label>
+              <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 py-3">
+                <span>
+                  <span className="block text-sm font-bold text-[#111]">
+                    Show public wall of supporters
+                  </span>
+                  <span className="block text-xs text-[#111]/65">
+                    Shows only messages you approve where the contributor opted in (never amounts).
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(tree.show_public_wall)}
+                  onChange={handleTogglePublicWall}
+                  className="h-5 w-5 shrink-0 accent-[#12372A]"
+                />
+              </label>
+
+              {editKind === "fundraiser" && (
+                <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 py-3">
+                  <span>
+                    <span className="block text-sm font-bold text-[#111]">
+                      Show fundraiser progress bar publicly
+                    </span>
+                    <span className="block text-xs text-[#111]/65">
+                      Displays total raised toward your goal on your public page.
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(tree.show_goal_progress)}
+                    onChange={handleToggleGoalProgress}
+                    className="h-5 w-5 shrink-0 accent-[#12372A]"
+                  />
+                </label>
+              )}
+            </div>
+
+            {/* Cover & Avatar Uploads */}
+            <div className="grid gap-3 border-t border-[#111]/10 pt-4 sm:grid-cols-2">
+              <div className={`${SECONDARY_SURFACE} p-3.5 space-y-2`}>
+                <label htmlFor="upload-cover" className="block text-xs font-bold uppercase text-[#111]/70">
+                  Cover image (PNG/JPG/WebP, max 2MB)
+                </label>
+                <input
+                  id="upload-cover"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={uploadingMedia !== null}
+                  onChange={(e) => void handleUploadMedia("cover", e.target.files?.[0] ?? null)}
+                  className="block w-full text-xs font-medium file:mr-3 file:rounded-[8px] file:border file:border-[#111]/25 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-bold"
+                />
+              </div>
+              <div className={`${SECONDARY_SURFACE} p-3.5 space-y-2`}>
+                <label htmlFor="upload-avatar" className="block text-xs font-bold uppercase text-[#111]/70">
+                  Avatar image (PNG/JPG/WebP, max 2MB)
+                </label>
+                <input
+                  id="upload-avatar"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={uploadingMedia !== null}
+                  onChange={(e) => void handleUploadMedia("avatar", e.target.files?.[0] ?? null)}
+                  className="block w-full text-xs font-medium file:mr-3 file:rounded-[8px] file:border file:border-[#111]/25 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-bold"
+                />
+              </div>
             </div>
 
             <form
               onSubmit={handleSaveTreeDetails}
-              className="space-y-3 border-t border-[#111]/10 pt-4"
+              className="space-y-4 border-t border-[#111]/10 pt-4"
             >
-              <label
-                htmlFor="edit-tree-title"
-                className="block font-display text-lg text-[#12372A]"
-              >
-                Edit Title
-              </label>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  id="edit-tree-title"
-                  type="text"
-                  required
-                  maxLength={60}
-                  value={editTitle}
-                  onChange={(e) => setEditTitle(e.target.value)}
-                  className="min-h-[44px] flex-1 rounded-[14px] border border-[#111]/25 bg-white px-3.5 py-2.5 text-sm font-bold text-[#111] focus:border-[#12372A] focus:outline-none focus:ring-2 focus:ring-[#12372A]/20"
-                />
-                <button
-                  type="submit"
-                  disabled={savingSettings}
-                  className={`${BTN_FOREST} px-5 text-xs`}
-                >
-                  {savingSettings ? "Saving..." : "Save Title"}
-                </button>
+              <div>
+                <span className="mb-1.5 block text-xs font-bold uppercase text-[#111]/70">
+                  Page purpose
+                </span>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {TREE_KINDS.map((k) => (
+                    <button
+                      key={k.id}
+                      type="button"
+                      onClick={() => setEditKind(k.id)}
+                      className={`min-h-[44px] rounded-[12px] border px-3 py-2 text-left text-xs font-bold cursor-pointer ${
+                        editKind === k.id
+                          ? "border-[#12372A] bg-[#ECF8EF] text-[#125B33]"
+                          : "border-[#111]/20 bg-white text-[#111]/75 hover:bg-[#FAF6EE]"
+                      }`}
+                    >
+                      {k.label}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="edit-tree-title" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                    Page title
+                  </label>
+                  <input
+                    id="edit-tree-title"
+                    type="text"
+                    required
+                    maxLength={60}
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-cta" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                    Button text (CTA)
+                  </label>
+                  <input
+                    id="edit-cta"
+                    type="text"
+                    maxLength={40}
+                    value={editCtaLabel}
+                    onChange={(e) => setEditCtaLabel(e.target.value)}
+                    placeholder="Default for purpose"
+                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="edit-description" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                  Story / description {editKind !== "gift" ? "(min 40 chars)" : "(optional)"}
+                </label>
+                <textarea
+                  id="edit-description"
+                  rows={3}
+                  maxLength={500}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2.5 text-sm text-[#111]"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="edit-item-name" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                    Item name
+                  </label>
+                  <input
+                    id="edit-item-name"
+                    type="text"
+                    required
+                    maxLength={30}
+                    value={editItemName}
+                    onChange={(e) => setEditItemName(e.target.value)}
+                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                  />
+                </div>
+                <div>
+                  <span className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                    Item icon
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SAFE_ITEM_ICONS.map((ic) => (
+                      <button
+                        key={ic.id}
+                        type="button"
+                        title={ic.label}
+                        aria-label={ic.label}
+                        onClick={() => setEditItemIcon(ic.id)}
+                        className={`flex h-10 w-10 items-center justify-center rounded-[10px] border cursor-pointer ${
+                          editItemIcon === ic.id
+                            ? "border-[#12372A] bg-[#FF6B35] text-[#111]"
+                            : "border-[#111]/20 bg-white text-[#111]/75"
+                        }`}
+                      >
+                        <ItemIcon icon={ic.id} className="h-4 w-4" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="edit-unit-price" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                    Price per unit (₦)
+                  </label>
+                  <input
+                    id="edit-unit-price"
+                    type="number"
+                    min={500}
+                    max={100000}
+                    step={100}
+                    value={editUnitPriceNaira}
+                    onChange={(e) => setEditUnitPriceNaira(Number(e.target.value))}
+                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold tabular-nums text-[#111]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-quick-picks" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                    Quick picks (comma-separated)
+                  </label>
+                  <input
+                    id="edit-quick-picks"
+                    type="text"
+                    value={editQuickPicksText}
+                    onChange={(e) => setEditQuickPicksText(e.target.value)}
+                    placeholder="1, 3, 5, 10"
+                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold tabular-nums text-[#111]"
+                  />
+                </div>
+              </div>
+
+              {editKind === "fundraiser" && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="edit-goal-naira" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                      Goal amount (₦, optional)
+                    </label>
+                    <input
+                      id="edit-goal-naira"
+                      type="number"
+                      min={1000}
+                      max={50000000}
+                      value={editGoalNaira}
+                      onChange={(e) => setEditGoalNaira(e.target.value)}
+                      className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold tabular-nums text-[#111]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-deadline" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                      Deadline (optional)
+                    </label>
+                    <input
+                      id="edit-deadline"
+                      type="date"
+                      value={editDeadlineDate}
+                      onChange={(e) => setEditDeadlineDate(e.target.value)}
+                      className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="edit-ask-name" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                    Contributor name field
+                  </label>
+                  <select
+                    id="edit-ask-name"
+                    value={editAskName}
+                    onChange={(e) => setEditAskName(e.target.value as ContributorNamePolicy)}
+                    className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                  >
+                    <option value="optional">Optional</option>
+                    <option value="required">Required (unless anonymous)</option>
+                  </select>
+                </div>
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 self-end rounded-[12px] border border-[#111]/20 bg-[#FFF6E5]/65 px-3.5 py-2">
+                  <input
+                    type="checkbox"
+                    checked={editAllowCustomAmount}
+                    onChange={(e) => setEditAllowCustomAmount(e.target.checked)}
+                    className="h-4 w-4 accent-[#12372A]"
+                  />
+                  <span className="text-xs font-bold text-[#111]">Allow custom amount</span>
+                </label>
+              </div>
+
+              <div>
+                <label htmlFor="edit-thank-you" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                  Thank-you message (optional)
+                </label>
+                <input
+                  id="edit-thank-you"
+                  type="text"
+                  maxLength={240}
+                  value={editThankYou}
+                  onChange={(e) => setEditThankYou(e.target.value)}
+                  placeholder="Shown to contributors after payment"
+                  className="min-h-[44px] w-full rounded-[12px] border border-[#111]/25 bg-white px-3.5 py-2 text-sm text-[#111]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className={`${BTN_FOREST} px-6 text-xs`}
+              >
+                {savingSettings ? "Saving..." : "Save Page Settings"}
+              </button>
             </form>
           </div>
 

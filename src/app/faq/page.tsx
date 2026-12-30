@@ -19,7 +19,7 @@ const FAQ_GROUPS = [
       {
         num: "02",
         q: "What can I use Grove for?",
-        a: "Thanking a teacher or mentor, creator tip jars, group gifts, weddings, graduations, Christmas, Eid, farewells, and birthdays.",
+        a: "Thanking a teacher or mentor, creator support, group contributions, weddings, graduations, celebrations, farewells, and birthdays.",
       },
     ],
   },

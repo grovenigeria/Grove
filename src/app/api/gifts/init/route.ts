@@ -27,6 +27,7 @@ import {
   getVelvPayVaValidityMinutes,
   isMockPaymentsEnabled,
 } from "@/lib/env";
+import { computeGiftMoney } from "@/lib/tree-config";
 import { getPaymentClient } from "@/lib/payments";
 import { createVelvPayVirtualAccount } from "@/lib/payments/velvpay";
 
@@ -35,8 +36,10 @@ const initGiftSchema = z
     treeId: z.string().uuid(),
     tierId: z.string().uuid().optional(),
     quantity: z.number().int().min(1).optional(),
+    customAmountNaira: z.number().int().min(100).optional(),
     giverName: z.string().max(40).optional(),
     isAnonymous: z.boolean().default(false),
+    isPublicSupporter: z.boolean().default(false),
     message: z.string().max(180).optional(),
     giverEmail: z.string().email().optional().or(z.literal("")),
     turnstileToken: z.string().max(2048).optional(),
@@ -115,8 +118,10 @@ export async function POST(req: NextRequest) {
   const {
     treeId,
     quantity: requestedQty,
+    customAmountNaira,
     giverName,
     isAnonymous,
+    isPublicSupporter,
     message,
     giverEmail,
     turnstileToken,
@@ -172,18 +177,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const cleanName = isAnonymous
+  const cleanMessage = message ? sanitizeUserText(stripUrlsAndScamText(message), 180) : null;
+  const rawCleanName = isAnonymous
     ? "Anonymous"
     : sanitizeUserText(stripUrlsAndScamText(giverName || ""), 40);
-  if (!isAnonymous && cleanName.length < 1) {
-    return NextResponse.json(
-      { error: "Please enter your name or choose Send anonymously." },
-      { status: 400 }
-    );
-  }
 
-  const cleanMessage = message ? sanitizeUserText(stripUrlsAndScamText(message), 180) : null;
-  if (containsProfanity(cleanName) || (cleanMessage && containsProfanity(cleanMessage))) {
+  if (containsProfanity(rawCleanName) || (cleanMessage && containsProfanity(cleanMessage))) {
     return NextResponse.json(
       { error: "Please keep your name and wish friendly." },
       { status: 400 }
@@ -201,7 +200,9 @@ export async function POST(req: NextRequest) {
   // Fetch tree (never trust client prices)
   const { data: tree } = await admin
     .from("trees")
-    .select("id, slug, title, is_active, is_frozen, deleted_at, mode, box_price_kobo, max_boxes_per_gift")
+    .select(
+      "id, slug, title, is_active, is_frozen, deleted_at, mode, box_price_kobo, max_boxes_per_gift, allow_custom_amount, ask_contributor_name"
+    )
     .eq("id", treeId)
     .maybeSingle();
 
@@ -215,36 +216,57 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Compute server-side unit amount, quantity, and total (fixed ₦1,000 per box)
-  const maxBoxes = Math.min(tree.max_boxes_per_gift || getMaxBoxesPerGift(), getMaxBoxesPerGift());
-  const quantity = requestedQty ?? 1;
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > maxBoxes) {
+  const requireName = tree.ask_contributor_name === "required";
+  if (!isAnonymous && requireName && rawCleanName.length < 1) {
     return NextResponse.json(
-      { error: `Choose between 1 and ${maxBoxes} gift boxes.` },
+      { error: "Please enter your name or choose Send anonymously." },
       { status: 400 }
     );
   }
-  const unitAmountKobo = FIXED_BOX_PRICE_KOBO;
+  const cleanName = isAnonymous ? "Anonymous" : rawCleanName || "Supporter";
+
+  // Compute server-side unit amount, quantity (or custom amount), and total
+  const maxBoxes = Math.min(tree.max_boxes_per_gift || getMaxBoxesPerGift(), getMaxBoxesPerGift());
+  const unitPriceKobo = Number(tree.box_price_kobo || FIXED_BOX_PRICE_KOBO);
+  const feePercent = getPlatformFeePercent();
+
+  const money = computeGiftMoney({
+    unitPriceKobo,
+    quantity: requestedQty ?? 1,
+    customAmountKobo:
+      typeof customAmountNaira === "number" ? customAmountNaira * 100 : null,
+    allowCustomAmount: Boolean(tree.allow_custom_amount),
+    maxUnits: maxBoxes,
+    feePercent,
+  });
+
+  if (!money.ok) {
+    return NextResponse.json({ error: money.error }, { status: 400 });
+  }
+
+  const {
+    amountKobo,
+    unitAmountKobo,
+    quantity,
+    customAmountKobo,
+    feeKobo,
+    chargeKobo,
+  } = money;
   const resolvedTierId: string | null = null;
   const ornamentType =
     quantity >= 25 ? "heart" : quantity >= 10 ? "fruit" : quantity >= 2 ? "lantern" : "leaf";
 
-  const amountKobo = unitAmountKobo * quantity;
   const minKobo = getMinGiftKobo();
   const maxKobo = getMaxGiftKobo();
 
   if (amountKobo < minKobo || amountKobo > maxKobo) {
     return NextResponse.json(
       {
-        error: `Gift amount must be between ₦${(minKobo / 100).toLocaleString()} and ₦${(maxKobo / 100).toLocaleString()}.`,
+        error: `Contribution amount must be between ₦${(minKobo / 100).toLocaleString()} and ₦${(maxKobo / 100).toLocaleString()}.`,
       },
       { status: 400 }
     );
   }
-
-  const feePercent = getPlatformFeePercent();
-  const feeKobo = Math.round((amountKobo * feePercent) / 100);
-  const chargeKobo = amountKobo + feeKobo;
 
   const paymentRef = `grv_${Date.now()}_${randomBytes(6).toString("hex")}`;
   const customerEmail = giverEmail?.trim() || getVelvPayFallbackEmail();
@@ -256,11 +278,14 @@ export async function POST(req: NextRequest) {
       tier_id: resolvedTierId,
       giver_name: cleanName,
       is_anonymous: isAnonymous,
+      is_public_supporter: !isAnonymous && Boolean(isPublicSupporter),
+      wall_approved: false,
       show_on_leaderboard: false,
       leaderboard_name: null,
       message: cleanMessage,
       amount_kobo: amountKobo,
       unit_amount_kobo: unitAmountKobo,
+      custom_amount_kobo: customAmountKobo,
       quantity,
       currency: "NGN",
       fee_kobo: feeKobo,

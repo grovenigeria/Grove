@@ -7,14 +7,16 @@ import { AppShell } from "@/components/AppShell";
 import { NewTreeSkeletonBody } from "@/components/ui/skeletons";
 import { TREE_THEMES } from "@/lib/themes";
 import { createClient } from "@/lib/supabase/client";
-import type { TreeThemeId } from "@/lib/types";
+import { ItemIcon } from "@/components/ItemIcon";
+import { SAFE_ITEM_ICONS, TREE_KINDS } from "@/lib/tree-config";
+import type { ItemIconId, TreeKind, TreeThemeId } from "@/lib/types";
 
 const PURPOSES = [
   { id: "thank", label: "Thank someone", placeholder: "e.g. Thank You, Mrs. Adeyemi" },
   { id: "creator", label: "Support a creator", placeholder: "e.g. Tunde's Creator Grove" },
   { id: "group", label: "Group gift", placeholder: "e.g. Block C Appreciation Gift" },
   { id: "wedding", label: "Wedding", placeholder: "e.g. Ada & Chidi's Wedding Tree" },
-  { id: "festive", label: "Christmas / Eid", placeholder: "e.g. Adeyemi Family Christmas" },
+  { id: "festive", label: "Celebration", placeholder: "e.g. Adeyemi Family Celebration" },
   { id: "graduation", label: "Graduation", placeholder: "e.g. Kemi's Graduation Tree" },
   { id: "other", label: "Other", placeholder: "e.g. Farewell to Abuja" },
 ] as const;
@@ -43,8 +45,18 @@ function NewTreeForm() {
   >("idle");
   const [usernameReason, setUsernameReason] = useState<string | null>(null);
 
+  const [kind, setKind] = useState<TreeKind>("gift");
   const [purpose, setPurpose] = useState<PurposeId>(validPurpose);
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [itemName, setItemName] = useState("Gift box");
+  const [itemIcon, setItemIcon] = useState<ItemIconId>("gift");
+  const [unitPriceNaira, setUnitPriceNaira] = useState(1000);
+  const [minUnitPriceNaira, setMinUnitPriceNaira] = useState(500);
+  const [maxUnitPriceNaira, setMaxUnitPriceNaira] = useState(100000);
+  const [allowCustomAmount, setAllowCustomAmount] = useState(false);
+  const [goalNaira, setGoalNaira] = useState("");
+  const [deadlineDate, setDeadlineDate] = useState("");
   const [theme, setTheme] = useState<TreeThemeId>("pop");
   const [serverMaxBoxes, setServerMaxBoxes] = useState(200);
   const [maxBoxesPerGift, setMaxBoxesPerGift] = useState(200);
@@ -86,6 +98,12 @@ function NewTreeForm() {
           if (typeof info.maxBoxesPerGift === "number" && info.maxBoxesPerGift >= 1) {
             setServerMaxBoxes(info.maxBoxesPerGift);
             setMaxBoxesPerGift(info.maxBoxesPerGift);
+          }
+          if (typeof info.minUnitPriceNaira === "number") {
+            setMinUnitPriceNaira(info.minUnitPriceNaira);
+          }
+          if (typeof info.maxUnitPriceNaira === "number") {
+            setMaxUnitPriceNaira(info.maxUnitPriceNaira);
           }
         }
       } catch {
@@ -149,13 +167,32 @@ function NewTreeForm() {
         targetSlug = uData.username;
       }
 
+      if ((kind === "support" || kind === "fundraiser") && description.trim().length < 40) {
+        setError("Support and fundraiser pages require a story/description of at least 40 characters.");
+        setSubmitting(false);
+        return;
+      }
+
+      const parsedGoal = goalNaira.trim() ? Number(goalNaira) : null;
+      const parsedDeadline = deadlineDate
+        ? new Date(`${deadlineDate}T23:59:59.000Z`).toISOString()
+        : null;
+
       const res = await fetch("/api/trees", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title,
           slug: targetSlug,
+          kind,
           purpose,
+          description: description.trim() || null,
+          itemName: itemName.trim() || "Gift box",
+          itemIcon,
+          unitPriceNaira: Number(unitPriceNaira) || 1000,
+          allowCustomAmount,
+          goalNaira: kind === "fundraiser" && parsedGoal ? parsedGoal : null,
+          deadlineAt: kind === "fundraiser" ? parsedDeadline : null,
           theme,
           mode: "boxes",
           maxBoxesPerGift: Number(maxBoxesPerGift) || serverMaxBoxes,
@@ -285,10 +322,39 @@ function NewTreeForm() {
               </div>
             )}
 
+            {/* Purpose / Kind */}
+            <div>
+              <span className="mb-2 block text-sm font-bold text-[#111]">
+                What kind of page is this?
+              </span>
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {TREE_KINDS.map((k) => {
+                  const selected = kind === k.id;
+                  return (
+                    <button
+                      key={k.id}
+                      type="button"
+                      onClick={() => setKind(k.id)}
+                      className={`rounded-[12px] border-[2px] border-[#111] p-3 text-left transition-all cursor-pointer ${
+                        selected
+                          ? "bg-[#7BD389] text-[#111] shadow-[3px_3px_0_#111]"
+                          : "bg-[#FFF6E5] text-[#111]/85 hover:bg-white"
+                      }`}
+                    >
+                      <div className="font-display text-sm font-extrabold">{k.label}</div>
+                      <div className="mt-0.5 text-xs font-medium opacity-80">
+                        {k.description}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Title */}
             <div>
               <label htmlFor="tree-title" className="mb-1.5 block text-sm font-bold text-[#111]">
-                Tree Title
+                Page Title
               </label>
               <input
                 id="tree-title"
@@ -301,6 +367,106 @@ function NewTreeForm() {
                 className="nb-input w-full rounded-[12px] px-4 py-3 text-base font-bold"
               />
             </div>
+
+            {/* Story / Description */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label htmlFor="tree-description" className="text-sm font-bold text-[#111]">
+                  {kind === "gift"
+                    ? "Short description (optional)"
+                    : "Story / purpose description (min 40 chars)"}
+                </label>
+                <span className="text-xs font-semibold text-[#111]/60">
+                  {description.length}/500
+                </span>
+              </div>
+              <textarea
+                id="tree-description"
+                rows={3}
+                maxLength={500}
+                required={kind === "support" || kind === "fundraiser"}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={
+                  kind === "gift"
+                    ? "Share what this tree is celebrating..."
+                    : "Explain clearly who this is for and how contributions will be used (at least 40 characters)..."
+                }
+                className="nb-input w-full rounded-[12px] px-4 py-3 text-sm font-medium"
+              />
+            </div>
+
+            {/* Item Name + Icon */}
+            <div className="grid gap-4 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="item-name" className="mb-1.5 block text-xs font-bold uppercase">
+                  Item name (e.g. Gift box, Coffee, Jollof)
+                </label>
+                <input
+                  id="item-name"
+                  type="text"
+                  required
+                  maxLength={30}
+                  value={itemName}
+                  onChange={(e) => setItemName(e.target.value)}
+                  className="nb-input w-full px-3.5 py-2.5 text-sm font-bold"
+                />
+              </div>
+
+              <div>
+                <span className="mb-1.5 block text-xs font-bold uppercase">Item icon</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {SAFE_ITEM_ICONS.map((ic) => (
+                    <button
+                      key={ic.id}
+                      type="button"
+                      title={ic.label}
+                      aria-label={ic.label}
+                      onClick={() => setItemIcon(ic.id)}
+                      className={`flex h-10 w-10 items-center justify-center rounded-[10px] border-[2px] border-[#111] transition-colors cursor-pointer ${
+                        itemIcon === ic.id
+                          ? "bg-[#FF6B35] text-[#111]"
+                          : "bg-white text-[#111]/75 hover:bg-[#FAF6EE]"
+                      }`}
+                    >
+                      <ItemIcon icon={ic.id} className="h-4 w-4" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {kind === "fundraiser" && (
+              <div className="grid gap-4 rounded-[16px] border-[2px] border-[#111] bg-[#ECF8EF] p-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="goal-naira" className="mb-1.5 block text-xs font-bold uppercase">
+                    Goal amount (₦, optional)
+                  </label>
+                  <input
+                    id="goal-naira"
+                    type="number"
+                    min={1000}
+                    max={50000000}
+                    value={goalNaira}
+                    onChange={(e) => setGoalNaira(e.target.value)}
+                    placeholder="e.g. 500000"
+                    className="nb-input w-full px-3.5 py-2.5 text-sm font-bold tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="deadline-date" className="mb-1.5 block text-xs font-bold uppercase">
+                    Deadline (optional)
+                  </label>
+                  <input
+                    id="deadline-date"
+                    type="date"
+                    value={deadlineDate}
+                    onChange={(e) => setDeadlineDate(e.target.value)}
+                    className="nb-input w-full px-3.5 py-2.5 text-sm font-bold"
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Tree Style (3 unique styles: Pop, Calm, Festive) */}
             <div>
@@ -371,14 +537,24 @@ function NewTreeForm() {
 
             <div className="grid gap-4 rounded-[16px] border-[2px] border-[#111] bg-[#FFF6E5] p-4 sm:grid-cols-2">
               <div>
-                <span className="mb-1.5 block text-xs font-bold uppercase">Price per box</span>
-                <div className="rounded-[12px] border-[2px] border-[#111]/25 bg-white px-3.5 py-2.5 text-sm font-bold tabular-nums">
-                  ₦1,000 fixed per box
-                </div>
+                <label htmlFor="unit-price" className="mb-1.5 block text-xs font-bold uppercase">
+                  Price per unit (₦{minUnitPriceNaira.toLocaleString()} – ₦
+                  {maxUnitPriceNaira.toLocaleString()})
+                </label>
+                <input
+                  id="unit-price"
+                  type="number"
+                  min={minUnitPriceNaira}
+                  max={maxUnitPriceNaira}
+                  step={100}
+                  value={unitPriceNaira}
+                  onChange={(e) => setUnitPriceNaira(Number(e.target.value))}
+                  className="nb-input w-full px-3.5 py-2.5 text-sm font-bold tabular-nums"
+                />
               </div>
               <div>
                 <label htmlFor="max-boxes" className="mb-1.5 block text-xs font-bold uppercase">
-                  Max boxes per gift (1 – {serverMaxBoxes})
+                  Max units per contribution (1 – {serverMaxBoxes})
                 </label>
                 <input
                   id="max-boxes"
@@ -390,6 +566,17 @@ function NewTreeForm() {
                   className="nb-input w-full px-3.5 py-2.5 text-sm font-bold tabular-nums"
                 />
               </div>
+              <label className="flex cursor-pointer items-center gap-2.5 sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={allowCustomAmount}
+                  onChange={(e) => setAllowCustomAmount(e.target.checked)}
+                  className="h-4 w-4 accent-[#12372A]"
+                />
+                <span className="text-xs font-bold">
+                  Allow contributors to enter a custom Naira amount
+                </span>
+              </label>
             </div>
 
             {error && (

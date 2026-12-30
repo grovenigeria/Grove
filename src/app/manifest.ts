@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Grove",
     short_name: "Grove",
-    description: "Send a gift they can see.",
+    description: "Collect gifts, donations and contributions with one link.",
     start_url: "/dashboard",
     display: "standalone",
     theme_color: "#12372A",

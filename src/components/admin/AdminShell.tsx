@@ -44,6 +44,7 @@ import {
 import { AdminPageTransition } from "@/components/admin/motion";
 import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
 import { useToast } from "@/components/ToastProvider";
+import { buildCsv } from "@/lib/csv";
 import { formatNaira } from "@/lib/security";
 import { shouldCountReconciliationIssueAsSuspicious } from "@/lib/reconciliation";
 
@@ -199,15 +200,11 @@ export function useAdminData() {
 export function exportCsv(filename: string, rows: Array<Record<string, unknown>>) {
   if (!rows.length) return;
   const headers = Object.keys(rows[0]);
-  const lines = [
-    headers.join(","),
-    ...rows.map((r) =>
-      headers
-        .map((h) => `"${String(r[h] ?? "").replaceAll('"', '""')}"`)
-        .join(",")
-    ),
-  ];
-  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const csv = buildCsv(
+    headers,
+    rows.map((r) => headers.map((h) => r[h]))
+  );
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

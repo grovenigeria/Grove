@@ -21,8 +21,8 @@ const HELP_ARTICLES = [
   },
   {
     category: "Getting started",
-    title: "Choosing between Pop, Calm, and Festive themes",
-    summary: "Pop is bright cream and tangerine, Calm is soft clay & leaf for weddings, Festive is forest green.",
+    title: "Choosing between Pop, Calm, and Forest themes",
+    summary: "Pop is bright cream and tangerine, Calm is soft clay & leaf for weddings, Forest is deep green.",
   },
   {
     category: "Gifting",

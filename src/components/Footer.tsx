@@ -36,8 +36,7 @@ export function Footer() {
                 <Logo variant="white" size="lg" />
               </Link>
               <p className="max-w-sm text-sm font-medium leading-relaxed text-[#FFF6E5]/80">
-                Turn ordinary transfers into ornaments, names, and wishes people keep. Paid
-                securely online.
+                Collect gifts, donations and contributions with one link. Paid securely online.
               </p>
               {socialLinks.length > 0 && (
                 <div className="flex flex-wrap gap-2">
