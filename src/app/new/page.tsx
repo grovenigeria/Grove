@@ -6,8 +6,11 @@ import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { NewTreeSkeletonBody } from "@/components/ui/skeletons";
+import { SessionIssueBanner } from "@/components/ui/error-state";
 import { TREE_THEMES } from "@/lib/themes";
 import { createClient } from "@/lib/supabase/client";
+import { apiFetch } from "@/lib/api-fetch";
+import { handleClientAuthFailure } from "@/lib/auth-session";
 import { ItemIcon } from "@/components/ItemIcon";
 import { SAFE_ITEM_ICONS, TREE_KINDS, pluralize } from "@/lib/tree-config";
 import type { ItemIconId, TreeKind, TreeThemeId } from "@/lib/types";
@@ -72,6 +75,7 @@ function NewTreeForm() {
 
   const [authChecked, setAuthChecked] = useState(false);
   const [isSignedIn, setIsSignedIn] = useState(false);
+  const [authIssue, setAuthIssue] = useState<"transient" | "expired" | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [existingUsername, setExistingUsername] = useState<string | null>(null);
 
@@ -123,9 +127,29 @@ function NewTreeForm() {
       setUserEmail(data.user.email ?? null);
 
       try {
-        const res = await fetch("/api/trees?mine=1", { cache: "no-store" });
-        if (res.ok) {
-          const info = await res.json();
+        const res = await apiFetch<{
+          hasActiveTree?: boolean;
+          username?: string;
+          maxBoxesPerGift?: number;
+          minUnitPriceNaira?: number;
+          maxUnitPriceNaira?: number;
+          platformFeePercent?: number;
+        }>("/api/trees?mine=1", { cache: "no-store" });
+        if (!res.ok) {
+          if (res.error.status === 401) {
+            const outcome = await handleClientAuthFailure({
+              supabase,
+              route: "/new",
+              reason: "new_tree_401",
+            });
+            if (outcome !== "recovered") {
+              setAuthIssue(outcome);
+            }
+          } else {
+            setError(res.error.message);
+          }
+        } else {
+          const info = res.data;
           if (info.hasActiveTree) {
             router.replace("/dashboard");
             return;
@@ -148,7 +172,7 @@ function NewTreeForm() {
           }
         }
       } catch {
-        // Ignore network error
+        setError("Something went wrong on our side. Try again.");
       }
       setAuthChecked(true);
     });
@@ -225,18 +249,18 @@ function NewTreeForm() {
           setSubmitting(false);
           return;
         }
-        const uRes = await fetch("/api/auth/username", {
+        const uRes = await apiFetch<{ username: string }>("/api/auth/username", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username: cleanU }),
         });
-        const uData = await uRes.json();
         if (!uRes.ok) {
-          setError(uData.error || "Could not save username.");
+          if (uRes.error.status === 401) setAuthIssue("expired");
+          setError(uRes.error.message || "Could not save username.");
           setSubmitting(false);
           return;
         }
-        targetSlug = uData.username;
+        targetSlug = uRes.data.username;
       }
 
       if (
@@ -252,7 +276,7 @@ function NewTreeForm() {
 
       const parsedGoal = goalNaira.trim() ? Number(goalNaira) : null;
 
-      const res = await fetch("/api/trees", {
+      const res = await apiFetch<{ slug: string }>("/api/trees", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -273,14 +297,14 @@ function NewTreeForm() {
           showOnLeaderboard,
         }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Could not create page.");
+        if (res.error.status === 401) setAuthIssue("expired");
+        setError(res.error.message || "Could not create page.");
         setSubmitting(false);
         return;
       }
 
-      router.push(`/${data.slug}`);
+      router.push(`/${res.data.slug}`);
     } catch {
       setError("Network error. Please try again.");
       setSubmitting(false);
@@ -295,6 +319,13 @@ function NewTreeForm() {
   return (
     <AppShell userEmail={userEmail}>
       <div className="mx-auto max-w-2xl">
+        {authIssue && (
+          <SessionIssueBanner
+            mode={authIssue}
+            onRetry={() => window.location.reload()}
+            signInHref="/login?redirectTo=/new"
+          />
+        )}
         <div className="mb-6">
           <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#12372A] sm:text-4xl">
             {activeCopy.heading}

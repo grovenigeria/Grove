@@ -225,3 +225,59 @@ export async function sendContactNotificationEmail(params: {
     text: `From ${params.name} (${params.email}): ${params.message}`,
   });
 }
+
+export async function sendTreeModerationEmail(params: {
+  ownerEmail: string;
+  treeTitle: string;
+  treeSlug: string;
+  event: "frozen" | "unfrozen" | "banned" | "unbanned" | "restored";
+  reason: string;
+}) {
+  const labels: Record<typeof params.event, { subject: string; heading: string; body: string }> = {
+    frozen: {
+      subject: `Your Grove page "${params.treeTitle}" has been frozen`,
+      heading: "Page frozen",
+      body: `Your Grove page <strong>${params.treeTitle}</strong> has been temporarily frozen by our trust &amp; safety team.`,
+    },
+    unfrozen: {
+      subject: `Your Grove page "${params.treeTitle}" has been unfrozen`,
+      heading: "Page unfrozen",
+      body: `Good news — your Grove page <strong>${params.treeTitle}</strong> is active again.`,
+    },
+    banned: {
+      subject: `Your Grove account has been suspended`,
+      heading: "Account suspended",
+      body: `Your Grove account associated with <strong>${params.treeTitle}</strong> has been suspended.`,
+    },
+    unbanned: {
+      subject: `Your Grove account has been restored`,
+      heading: "Account restored",
+      body: `Your Grove account associated with <strong>${params.treeTitle}</strong> has been restored.`,
+    },
+    restored: {
+      subject: `Your Grove page "${params.treeTitle}" has been restored`,
+      heading: "Page restored",
+      body: `Your Grove page <strong>${params.treeTitle}</strong> has been restored and is live again.`,
+    },
+  };
+
+  const copy = labels[params.event];
+  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://www.grove.ng").replace(/\/+$/, "");
+  const pageUrl = `${baseUrl}/${params.treeSlug}`;
+
+  await sendViaResend({
+    to: params.ownerEmail,
+    subject: copy.subject,
+    html: wrapGroveHtml(
+      copy.heading,
+      `<p>${copy.body}</p>
+      <p><strong>Reason:</strong> ${params.reason}</p>
+      ${
+        params.event === "restored" || params.event === "unfrozen" || params.event === "unbanned"
+          ? `<p><a href="${pageUrl}" style="display:inline-block;padding:10px 18px;background:#FF6B35;color:#111;font-weight:700;text-decoration:none;border:2px solid #111;border-radius:12px;">View your page</a></p>`
+          : ""
+      }`
+    ),
+    text: `${copy.heading}: ${params.treeTitle}. Reason: ${params.reason}`,
+  });
+}

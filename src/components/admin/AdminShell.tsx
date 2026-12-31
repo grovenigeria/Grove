@@ -33,11 +33,12 @@ import {
 } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
+import { apiFetch } from "@/lib/api-fetch";
+import { handleClientAuthFailure } from "@/lib/auth-session";
+import { ErrorState, SessionIssueBanner } from "@/components/ui/error-state";
 import { Logo } from "@/components/Logo";
 import { Input } from "@/components/ui/input";
 import {
-  AdminButton,
-  AdminCard,
   AdminSkeleton,
   StatusChip,
 } from "@/components/admin/ui";
@@ -69,14 +70,16 @@ export interface AdminDataset {
   }>;
   trees: Array<{
     id: string;
+    owner_id?: string;
     slug: string;
     title: string;
     purpose: string;
     mode: string;
     is_active: boolean;
     is_frozen: boolean;
+    deleted_at?: string | null;
     created_at: string;
-    users?: { email?: string; display_name?: string; is_banned?: boolean } | null;
+    users?: { id?: string; email?: string; display_name?: string; is_banned?: boolean } | null;
   }>;
   gifts: Array<{
     id: string;
@@ -115,7 +118,16 @@ export interface AdminDataset {
     details: string | null;
     status: string;
     created_at: string;
-    trees?: { title?: string; slug?: string } | null;
+    trees?: {
+      id?: string;
+      owner_id?: string;
+      title?: string;
+      slug?: string;
+      is_active?: boolean;
+      is_frozen?: boolean;
+      deleted_at?: string | null;
+      users?: { id?: string; email?: string; display_name?: string; is_banned?: boolean } | null;
+    } | null;
   }>;
   securityEvents: Array<{
     id: string;
@@ -335,6 +347,8 @@ export function AdminShell({
   const [data, setData] = useState<AdminDataset | null>(previewData ?? null);
   const [loading, setLoading] = useState(!previewData);
   const [error, setError] = useState<string | null>(null);
+  const [authIssue, setAuthIssue] = useState<"transient" | "expired" | null>(null);
+  const [retryingSession, setRetryingSession] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -359,23 +373,55 @@ export function AdminShell({
       setLoading(false);
       return;
     }
-    try {
-      const res = await fetch(`/api/admin?days=${days}`, { cache: "no-store" });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        setError(json.error || "Access denied. Admin session required.");
+    const route =
+      typeof window !== "undefined" ? window.location.pathname : "/admin";
+    const supabase = createClient();
+
+    let res = await apiFetch<AdminDataset>(`/api/admin?days=${days}`, {
+      cache: "no-store",
+    });
+
+    if (!res.ok && res.error.status === 401) {
+      const outcome = await handleClientAuthFailure({
+        supabase,
+        route,
+        reason: "admin_shell_401",
+      });
+      if (outcome === "recovered") {
+        res = await apiFetch<AdminDataset>(`/api/admin?days=${days}`, {
+          cache: "no-store",
+        });
+      } else {
+        setAuthIssue(outcome);
         setLoading(false);
         return;
       }
-      const json: AdminDataset = await res.json();
-      setData(json);
-      setError(null);
-    } catch {
-      setError("Network error loading admin data.");
-    } finally {
-      setLoading(false);
     }
+
+    if (!res.ok) {
+      if (res.error.status === 401) {
+        setAuthIssue("expired");
+      } else {
+        setError(res.error.message);
+      }
+      setLoading(false);
+      return;
+    }
+
+    setAuthIssue(null);
+    setData(res.data);
+    setError(null);
+    setLoading(false);
   }, [days, previewData]);
+
+  async function handleRetrySession() {
+    setRetryingSession(true);
+    try {
+      await refresh();
+    } finally {
+      setRetryingSession(false);
+    }
+  }
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -498,14 +544,29 @@ export function AdminShell({
   }, [activeHref]);
 
   const executePatch = useCallback(
-    async (payload: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> | null }> => {
-      const res = await fetch("/api/admin", {
+    async (
+      payload: Record<string, unknown>
+    ): Promise<{
+      status: number;
+      json: Record<string, unknown> | null;
+      mappedError?: string;
+    }> => {
+      const res = await apiFetch<Record<string, unknown>>("/api/admin", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-      return { status: res.status, json };
+      if (res.ok) {
+        return { status: res.status, json: res.data };
+      }
+      return {
+        status: res.error.status,
+        json: {
+          error: res.error.message,
+          requiresReauth: res.error.requiresReauth,
+        },
+        mappedError: res.error.message,
+      };
     },
     []
   );
@@ -1120,6 +1181,16 @@ export function AdminShell({
           </header>
 
           <main className="mx-auto max-w-6xl p-4 sm:p-6">
+            {authIssue && (
+              <SessionIssueBanner
+                variant="admin"
+                mode={authIssue}
+                onRetry={() => void handleRetrySession()}
+                retrying={retryingSession}
+                signInHref={`/login?redirectTo=${encodeURIComponent(activeHref || "/admin")}`}
+              />
+            )}
+
             {data?.securitySoftMode && (
               <div className="mb-5 rounded-[12px] border border-[#F3D299] bg-[#FEF6E6] px-4 py-3 text-xs font-medium text-[#8F5300]">
                 <span className="font-semibold">SECURITY_SOFT_MODE is ON</span> — missing
@@ -1138,23 +1209,14 @@ export function AdminShell({
                 <AdminSkeleton className="h-64 w-full" />
                 <AdminSkeleton className="h-48 w-full" />
               </div>
-            ) : error ? (
-              <AdminCard className="p-6">
-                <h2 className="font-display text-2xl text-[#B91C1C]">
-                  Could not load admin data
-                </h2>
-                <p className="mt-1 text-sm text-[#111]/70">{error}</p>
-                <AdminButton
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  className="mt-4"
-                  onClick={() => void refresh()}
-                >
-                  Retry
-                </AdminButton>
-              </AdminCard>
-            ) : (
+            ) : error && !data ? (
+              <ErrorState
+                variant="admin"
+                title="Could not load admin data"
+                message={error}
+                onRetry={() => void refresh()}
+              />
+            ) : authIssue && !data ? null : (
               <AdminPageTransition key={activeHref}>{children}</AdminPageTransition>
             )}
           </main>

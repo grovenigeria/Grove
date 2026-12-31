@@ -7,6 +7,11 @@ import { sendPayoutPaidEmail, sendPayoutRejectedEmail } from "@/lib/email";
 import { verifySameOrigin } from "@/lib/csrf";
 import { logAuditEvent, logStructured } from "@/lib/logger";
 import { resolveReconciliationIssuesForGift } from "@/lib/reconciliation";
+import {
+  restoreTreeAsAdmin,
+  setTreeFrozenAsAdmin,
+  setUserBannedAsAdmin,
+} from "@/lib/admin-tree-moderation";
 
 type AdminContext = {
   userId: string;
@@ -51,13 +56,24 @@ const adminActionSchema = z.discriminatedUnion("action", [
     action: z.literal("toggle_tree_frozen"),
     treeId: z.string().uuid(),
     isFrozen: z.boolean(),
-    reason: z.string().max(200).optional(),
+    reason: z.string().min(3).max(200),
+    notifyOwner: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("toggle_user_banned"),
     targetUserId: z.string().uuid(),
     isBanned: z.boolean(),
-    reason: z.string().max(200).optional(),
+    reason: z.string().min(3).max(200),
+    notifyOwner: z.boolean().optional(),
+    treeTitle: z.string().max(120).optional(),
+    treeSlug: z.string().max(64).optional(),
+  }),
+  z.object({
+    action: z.literal("restore_tree"),
+    treeId: z.string().uuid(),
+    reason: z.string().min(3).max(200),
+    endOtherActive: z.boolean().optional(),
+    notifyOwner: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("toggle_gift_hidden"),
@@ -73,6 +89,11 @@ const adminActionSchema = z.discriminatedUnion("action", [
     action: z.literal("resolve_report"),
     reportId: z.string().uuid(),
     status: z.enum(["resolved", "dismissed"]),
+  }),
+  z.object({
+    action: z.literal("reopen_report"),
+    reportId: z.string().uuid(),
+    reason: z.string().min(3).max(200),
   }),
   z.object({
     action: z.literal("reveal_payout_bank"),
@@ -133,10 +154,9 @@ export async function GET(req: NextRequest) {
     admin.from("payouts").select("*").order("created_at", { ascending: false }).limit(100),
     admin
       .from("trees")
-      .select("*, users(email, display_name, bank_name, account_number, account_name, is_banned)")
-      .is("deleted_at", null)
+      .select("*, users(id, email, display_name, bank_name, account_number, account_name, is_banned)")
       .order("created_at", { ascending: false })
-      .limit(100),
+      .limit(150),
     admin
       .from("gifts")
       .select("id, tree_id, giver_name, amount_kobo, quantity, fee_kobo, cover_fee, ornament_type, status, is_hidden, is_anonymous, created_at, trees(title, slug, purpose)")
@@ -148,7 +168,11 @@ export async function GET(req: NextRequest) {
       .select("id, email, display_name, is_banned, created_at, bank_name")
       .order("created_at", { ascending: false })
       .limit(100),
-    admin.from("reports").select("*, trees(title, slug)").order("created_at", { ascending: false }).limit(50),
+    admin
+      .from("reports")
+      .select("*, trees(id, title, slug, is_active, is_frozen, deleted_at, owner_id, users(id, email, display_name, is_banned))")
+      .order("created_at", { ascending: false })
+      .limit(50),
     admin.from("security_events").select("*").order("created_at", { ascending: false }).limit(80),
     admin.from("reconciliation_issues").select("*").order("created_at", { ascending: false }).limit(50),
     admin.from("webhook_logs").select("*").order("created_at", { ascending: false }).limit(80),
@@ -288,8 +312,6 @@ const SENSITIVE_ADMIN_ACTIONS = new Set([
   "reveal_payout_bank",
   "mark_payout_paid",
   "mark_payout_rejected",
-  "toggle_tree_frozen",
-  "toggle_user_banned",
   "refund_gift",
   "confirm_reconciliation_issue",
   "ignore_reconciliation_issue",
@@ -475,33 +497,63 @@ export async function PATCH(req: NextRequest) {
   }
 
   if (body.action === "toggle_tree_frozen") {
-    await admin.from("trees").update({ is_frozen: body.isFrozen }).eq("id", body.treeId);
-    await logAuditEvent({
-      actorId: ctx.userId,
-      actorEmail: ctx.email,
-      actorRole: ctx.role,
-      action: body.isFrozen ? "tree_frozen" : "tree_unfrozen",
-      targetType: "tree",
-      targetId: body.treeId,
-      ip: ctx.ip,
-      metadata: body.reason ? { reason: body.reason.trim() } : undefined,
+    const result = await setTreeFrozenAsAdmin({
+      admin,
+      actor: { userId: ctx.userId, email: ctx.email, role: ctx.role, ip: ctx.ip },
+      treeId: body.treeId,
+      isFrozen: body.isFrozen,
+      reason: body.reason,
+      notifyOwner: body.notifyOwner ?? true,
     });
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
     return NextResponse.json({ ok: true });
   }
 
   if (body.action === "toggle_user_banned") {
-    await admin.from("users").update({ is_banned: body.isBanned }).eq("id", body.targetUserId);
-    await logAuditEvent({
-      actorId: ctx.userId,
-      actorEmail: ctx.email,
-      actorRole: ctx.role,
-      action: body.isBanned ? "user_banned" : "user_unbanned",
-      targetType: "user",
-      targetId: body.targetUserId,
-      ip: ctx.ip,
-      metadata: body.reason ? { reason: body.reason.trim() } : undefined,
+    const result = await setUserBannedAsAdmin({
+      admin,
+      actor: { userId: ctx.userId, email: ctx.email, role: ctx.role, ip: ctx.ip },
+      targetUserId: body.targetUserId,
+      isBanned: body.isBanned,
+      reason: body.reason,
+      notifyOwner: body.notifyOwner ?? true,
+      treeTitle: body.treeTitle,
+      treeSlug: body.treeSlug,
     });
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
     return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "restore_tree") {
+    const result = await restoreTreeAsAdmin({
+      admin,
+      actor: { userId: ctx.userId, email: ctx.email, role: ctx.role, ip: ctx.ip },
+      treeId: body.treeId,
+      reason: body.reason,
+      endOtherActive: body.endOtherActive ?? false,
+      notifyOwner: body.notifyOwner ?? false,
+    });
+    if (!result.ok) {
+      return NextResponse.json(
+        {
+          error: result.error,
+          conflictTreeId: result.conflictTreeId,
+          conflictTreeTitle: result.conflictTreeTitle,
+          conflictTreeSlug: result.conflictTreeSlug,
+        },
+        { status: result.status }
+      );
+    }
+    return NextResponse.json({
+      ok: true,
+      slug: result.slug,
+      title: result.title,
+      endedOtherTitle: result.endedOtherTitle ?? null,
+    });
   }
 
   if (body.action === "toggle_gift_hidden") {
@@ -574,6 +626,46 @@ export async function PATCH(req: NextRequest) {
       targetType: "report",
       targetId: body.reportId,
       ip: ctx.ip,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "reopen_report") {
+    const { data: beforeReport } = await admin
+      .from("reports")
+      .select("id, status, tree_id")
+      .eq("id", body.reportId)
+      .maybeSingle();
+
+    if (!beforeReport) {
+      return NextResponse.json({ error: "Report not found." }, { status: 404 });
+    }
+
+    await admin
+      .from("reports")
+      .update({
+        status: "open",
+        resolved_by: null,
+        resolved_at: null,
+      })
+      .eq("id", body.reportId);
+
+    const nowIso = new Date().toISOString();
+    await logAuditEvent({
+      actorId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      action: "report_reopened",
+      targetType: "report",
+      targetId: body.reportId,
+      ip: ctx.ip,
+      metadata: {
+        reason: body.reason.trim(),
+        timestamp: nowIso,
+        treeId: beforeReport.tree_id,
+        before: { status: beforeReport.status },
+        after: { status: "open" },
+      },
     });
     return NextResponse.json({ ok: true });
   }

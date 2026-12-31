@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { getDefaultBadgeLabel, renderGroveBadgeSvg } from "@/lib/badge-svg";
 
 describe("Phase C: badge SVG, public wall approval, and report flow", () => {
-  it("renders animated SVG badge with reduced-motion support, XML escaping, and no external requests", () => {
+  it("renders animated SVG badge with fixed viewBox, truncation, reduced-motion, escaping, and no external requests", () => {
     const svg = renderGroveBadgeSvg({
       label: 'Support <script>alert(1)</script> & me',
       itemIcon: "coffee",
@@ -12,19 +12,24 @@ describe("Phase C: badge SVG, public wall approval, and report flow", () => {
     });
 
     expect(svg).toContain("<svg");
+    expect(svg).toContain('viewBox="0 0 260 64"');
     expect(svg).toContain("prefers-reduced-motion: reduce");
     expect(svg).toContain("@keyframes groveFloat");
+    expect(svg).not.toContain(":hover");
+    expect(svg).not.toContain("grovePulse");
     expect(svg).not.toContain("<script>");
     expect(svg).not.toContain("<image");
     expect(svg).not.toContain("@import");
     expect(svg).not.toContain("https://");
-    expect(svg).toContain("Support &lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(svg).toContain("Support &lt;script&gt;alert…");
+    expect(svg).toContain("on Grove");
 
     const compact = renderGroveBadgeSvg({
       label: "Custom CTA",
       itemIcon: "gift",
       variant: "compact",
     });
+    expect(compact).toContain('viewBox="0 0 190 48"');
     expect(compact).toContain("Pay with Grove");
     expect(getDefaultBadgeLabel("support")).toBe("Support me on Grove");
     expect(getDefaultBadgeLabel("fundraiser")).toBe("Contribute on Grove");

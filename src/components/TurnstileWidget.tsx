@@ -24,21 +24,29 @@ declare global {
 
 export function TurnstileWidget({
   onVerify,
+  onExpire,
+  onError,
   size = "flexible",
   resetKey = 0,
 }: {
   onVerify: (token: string) => void;
+  onExpire?: () => void;
+  onError?: () => void;
   size?: "normal" | "compact" | "invisible" | "flexible";
   resetKey?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | undefined>(undefined);
   const onVerifyRef = useRef(onVerify);
+  const onExpireRef = useRef(onExpire);
+  const onErrorRef = useRef(onError);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
   useEffect(() => {
     onVerifyRef.current = onVerify;
-  }, [onVerify]);
+    onExpireRef.current = onExpire;
+    onErrorRef.current = onError;
+  }, [onVerify, onExpire, onError]);
 
   useEffect(() => {
     if (!siteKey || !containerRef.current) return;
@@ -53,8 +61,28 @@ export function TurnstileWidget({
         size,
         theme: "light",
         callback: (token) => onVerifyRef.current(token),
-        "expired-callback": () => onVerifyRef.current(""),
-        "error-callback": () => onVerifyRef.current(""),
+        "expired-callback": () => {
+          onVerifyRef.current("");
+          if (widgetIdRef.current && window.turnstile) {
+            try {
+              window.turnstile.reset(widgetIdRef.current);
+            } catch {
+              // Ignore reset error
+            }
+          }
+          onExpireRef.current?.();
+        },
+        "error-callback": () => {
+          onVerifyRef.current("");
+          if (widgetIdRef.current && window.turnstile) {
+            try {
+              window.turnstile.reset(widgetIdRef.current);
+            } catch {
+              // Ignore reset error
+            }
+          }
+          onErrorRef.current?.();
+        },
       });
     };
 

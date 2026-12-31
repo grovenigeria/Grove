@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { validateRuntimeEnv } from "@/lib/env";
+import {
+  extractAuthErrorCode,
+  hasSupabaseSessionCookie,
+  logAuthRedirectDecision,
+} from "@/lib/auth-session";
 
 const PROTECTED_PREFIXES = ["/dashboard", "/new"];
 const AUTH_MATCH_PREFIXES = ["/dashboard", "/new", "/admin", "/signin", "/login", "/signup"];
@@ -87,6 +92,7 @@ export async function middleware(request: NextRequest) {
 
     const {
       data: { user },
+      error: authError,
     } = await supabase.auth.getUser();
     const confirmedUser = user && user.email_confirmed_at ? user : null;
 
@@ -106,11 +112,26 @@ export async function middleware(request: NextRequest) {
     );
 
     if (isProtected && !confirmedUser) {
-      const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("redirectTo", `${pathname}${search}`);
-      const redirectRes = NextResponse.redirect(loginUrl);
-      redirectRes.headers.set("Content-Security-Policy", csp);
-      return redirectRes;
+      const hasCookie = hasSupabaseSessionCookie(request.cookies.getAll());
+      if (hasCookie && (authError || !user)) {
+        // Keep the route when a session cookie exists so the client can retry or show the session banner
+        logAuthRedirectDecision({
+          reason: "middleware_cookie_present_kept_route",
+          route: pathname,
+          errorCode: authError ? extractAuthErrorCode(authError) : "unverified_with_cookie",
+        });
+      } else {
+        logAuthRedirectDecision({
+          reason: user ? "middleware_unconfirmed_email" : "middleware_no_session_cookie",
+          route: pathname,
+          errorCode: authError ? extractAuthErrorCode(authError) : "no_cookie",
+        });
+        const loginUrl = new URL("/login", request.url);
+        loginUrl.searchParams.set("redirectTo", `${pathname}${search}`);
+        const redirectRes = NextResponse.redirect(loginUrl);
+        redirectRes.headers.set("Content-Security-Policy", csp);
+        return redirectRes;
+      }
     }
   }
 

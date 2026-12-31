@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { TurnstileWidget } from "./TurnstileWidget";
+import { ButtonSpinner } from "./ui/skeleton";
 
 export function ReportTreeModal({
   treeId,
@@ -19,14 +20,30 @@ export function ReportTreeModal({
   >("impersonation");
   const [details, setDetails] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
+  function handleClose() {
+    setError(null);
+    setDone(false);
+    setTurnstileToken("");
+    setTurnstileResetKey((k) => k + 1);
+    onClose();
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
+    if (turnstileEnabled && !turnstileToken) {
+      setError("Please complete the security check and try again.");
+      return;
+    }
+
     setError(null);
     setSubmitting(true);
     try {
@@ -40,7 +57,7 @@ export function ReportTreeModal({
           turnstileToken: turnstileToken || undefined,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(json.error || "Could not submit report.");
       } else {
@@ -49,20 +66,24 @@ export function ReportTreeModal({
     } catch {
       setError("Network error. Please try again.");
     } finally {
+      setTurnstileToken("");
+      setTurnstileResetKey((k) => k + 1);
       setSubmitting(false);
     }
   }
 
+  const awaitingTurnstile = turnstileEnabled && !turnstileToken;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#111]/60 p-4"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="report-tree-title"
-        className="w-full max-w-md rounded-[20px] border-[2.5px] border-[#111] bg-white p-6 text-[#111] shadow-[4px_4px_0_#111]"
+        className="scroll-neat max-h-[92vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-[20px] border-[2.5px] border-[#111] bg-white p-6 text-[#111] shadow-[4px_4px_0_#111]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -71,9 +92,9 @@ export function ReportTreeModal({
           </h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close report modal"
-            className="flex h-9 w-9 items-center justify-center rounded-[12px] border-[2px] border-[#111] bg-white font-bold"
+            className="flex h-9 w-9 items-center justify-center rounded-[12px] border-[2px] border-[#111] bg-white font-bold cursor-pointer"
           >
             ✕
           </button>
@@ -87,7 +108,7 @@ export function ReportTreeModal({
             </p>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="nb-btn min-h-[48px] w-full bg-[#7BD389] px-4 py-2 text-sm font-bold text-[#111]"
             >
               Close
@@ -127,7 +148,16 @@ export function ReportTreeModal({
               />
             </div>
 
-            <TurnstileWidget onVerify={setTurnstileToken} size="invisible" />
+            <TurnstileWidget
+              onVerify={(token) => {
+                setTurnstileToken(token);
+                if (token) setError(null);
+              }}
+              onExpire={() => setError("Security check expired, please try again.")}
+              onError={() => setError("Security check expired, please try again.")}
+              size="flexible"
+              resetKey={turnstileResetKey}
+            />
 
             {error && (
               <div className="rounded-[12px] border-[2px] border-[#111] bg-[#FF6B35]/20 p-2.5 text-xs font-bold">
@@ -137,10 +167,17 @@ export function ReportTreeModal({
 
             <button
               type="submit"
-              disabled={submitting}
-              className="nb-btn min-h-[48px] w-full bg-[#FF6B35] px-4 py-2.5 text-sm font-bold text-[#111]"
+              disabled={submitting || awaitingTurnstile}
+              className="nb-btn flex min-h-[48px] w-full items-center justify-center gap-2 bg-[#FF6B35] px-4 py-2.5 text-sm font-bold text-[#111]"
             >
-              {submitting ? "Submitting..." : "Submit report"}
+              {(submitting || awaitingTurnstile) && <ButtonSpinner />}
+              <span>
+                {submitting
+                  ? "Submitting..."
+                  : awaitingTurnstile
+                    ? "Verifying..."
+                    : "Submit report"}
+              </span>
             </button>
           </form>
         )}

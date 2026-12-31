@@ -111,72 +111,72 @@ export function DashboardSkeletonBody() {
       >
         <span className="sr-only">Loading dashboard</span>
 
-        {/* Header: Title, chips, Copy / Share / View public tree */}
-        <header className="flex flex-col gap-4 rounded-[16px] border-[2px] border-[#111] bg-white p-5 shadow-[3px_3px_0_#111] lg:flex-row lg:items-center lg:justify-between">
+        {/* Title Row */}
+        <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <Skeleton variant="block" className="h-6 w-28 rounded-full" />
-              <Skeleton variant="block" className="h-6 w-24 rounded-full" />
+              <Skeleton variant="block" className="h-7 w-20 rounded-full" />
+              <Skeleton variant="block" className="h-7 w-36 rounded-full" />
             </div>
-            <Skeleton variant="line" className="h-8 w-56 sm:w-72" />
-            <Skeleton variant="line" className="h-4 w-40" />
+            <Skeleton variant="line" className="h-9 w-56 sm:w-72" />
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:shrink-0">
-            <Skeleton variant="button" className="w-full sm:w-28" />
-            <Skeleton variant="button" className="w-full sm:w-24" />
-            <Skeleton variant="button" className="col-span-2 w-full sm:col-span-1 sm:w-40" />
+          <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+            <Skeleton variant="button" className="w-28" />
+            <Skeleton variant="button" className="w-24" />
+            <Skeleton variant="button" className="w-11" />
           </div>
         </header>
 
         {/* Desktop Tab Bar */}
-        <div className="hidden md:flex items-center gap-2 rounded-[16px] border-[2px] border-[#111] bg-white p-1.5 shadow-[3px_3px_0_#111]">
-          <Skeleton variant="button" className="h-10 min-h-[40px] w-24 rounded-[10px]" />
-          <Skeleton variant="button" className="h-10 min-h-[40px] w-20 rounded-[10px]" />
-          <Skeleton variant="button" className="h-10 min-h-[40px] w-24 rounded-[10px]" />
-          <Skeleton variant="button" className="h-10 min-h-[40px] w-24 rounded-[10px]" />
+        <div className="hidden md:flex items-center gap-2 rounded-[16px] border-[1.5px] border-[#111] bg-white p-1.5">
+          <Skeleton variant="button" className="h-11 min-h-[44px] w-24 rounded-[11px]" />
+          <Skeleton variant="button" className="h-11 min-h-[44px] w-20 rounded-[11px]" />
+          <Skeleton variant="button" className="h-11 min-h-[44px] w-24 rounded-[11px]" />
+          <Skeleton variant="button" className="h-11 min-h-[44px] w-24 rounded-[11px]" />
         </div>
 
-        {/* Two-column layout matching DashboardClient */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
-          {/* Left column */}
-          <div className="min-w-0 space-y-6">
-            {/* Hero stage card */}
+        {/* 8/4 Two-column layout matching DashboardClient */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+          {/* Left column (8/12) */}
+          <div className="min-w-0 space-y-6 lg:col-span-8">
+            {/* Hero stage card (4:3 image + progress + 8 markers) */}
             <section className="rounded-[16px] border-[2px] border-[#111] bg-white p-5 shadow-[3px_3px_0_#111] sm:p-6">
               <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-                <Skeleton variant="block" className="mx-auto h-44 w-44 shrink-0 sm:mx-0 sm:h-40 sm:w-40" />
+                <Skeleton variant="block" className="aspect-[4/3] w-full shrink-0 sm:w-[45%]" />
                 <div className="min-w-0 flex-1 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <Skeleton variant="line" className="h-5 w-24" />
-                    <Skeleton variant="line" className="h-4 w-16" />
+                    <Skeleton variant="line" className="h-4 w-24" />
                   </div>
-                  <Skeleton variant="line" className="h-7 w-44" />
-                  <Skeleton variant="block" className="h-3.5 w-full rounded-full" />
+                  <Skeleton variant="line" className="h-8 w-44" />
                   <Skeleton variant="line" className="h-4 w-52" />
+                  <Skeleton variant="block" className="h-4 w-full rounded-full" />
                 </div>
               </div>
             </section>
 
-            {/* Stat strip */}
-            <section className="grid grid-cols-3 gap-3">
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="rounded-[16px] border-[2px] border-[#111] bg-white p-4 shadow-[3px_3px_0_#111]"
-                >
-                  <Skeleton variant="line" className="h-3.5 w-20" />
-                  <Skeleton variant="line" className="mt-2.5 h-7 w-16" />
+            {/* Stats strip (ONE secondary card) */}
+            <section className="rounded-[16px] border-[1.5px] border-[#111] bg-white p-4 sm:p-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Skeleton variant="line" className="h-3.5 w-24" />
+                  <Skeleton variant="line" className="mt-2 h-7 w-24" />
                 </div>
-              ))}
+                <div>
+                  <Skeleton variant="line" className="h-3.5 w-24" />
+                  <Skeleton variant="line" className="mt-2 h-7 w-16" />
+                </div>
+              </div>
             </section>
 
-            {/* Recent gifts list (row skeletons matching real row height) */}
-            <section className="rounded-[16px] border-[2px] border-[#111] bg-white p-5 shadow-[3px_3px_0_#111]">
-              <Skeleton variant="line" className="h-6 w-36" />
+            {/* Recent activity list */}
+            <section className="rounded-[16px] border-[1.5px] border-[#111] bg-white p-5 sm:p-6">
+              <Skeleton variant="line" className="h-7 w-40" />
               <div className="mt-4 space-y-2.5">
                 {[0, 1, 2].map((row) => (
                   <div
                     key={row}
-                    className="flex items-center justify-between gap-3 rounded-[14px] border-[1.5px] border-[#111]/25 bg-[#FFF6E5]/60 p-3.5"
+                    className="flex items-center justify-between gap-3 rounded-[14px] border-[1.5px] border-[#111]/20 bg-[#FFF6E5]/60 p-3.5"
                   >
                     <div className="min-w-0 flex-1 space-y-2">
                       <Skeleton variant="line" className="h-4 w-36" />
@@ -189,32 +189,24 @@ export function DashboardSkeletonBody() {
             </section>
           </div>
 
-          {/* Right column (sticky sidebar) */}
-          <aside className="space-y-5">
-            {/* Payout card */}
+          {/* Right column (4/12 sticky sidebar) */}
+          <aside className="space-y-5 lg:col-span-4">
+            {/* Payout card (PRIMARY) */}
             <section className="rounded-[16px] border-[2px] border-[#111] bg-white p-5 shadow-[3px_3px_0_#111] space-y-4">
-              <Skeleton variant="line" className="h-4 w-24" />
+              <Skeleton variant="line" className="h-4 w-28" />
               <Skeleton variant="line" className="h-8 w-32" />
               <Skeleton variant="button" className="w-full" />
               <Skeleton variant="line" className="h-3.5 w-44" />
             </section>
 
-            {/* Share card */}
-            <section className="rounded-[16px] border-[2px] border-[#111] bg-white p-5 shadow-[3px_3px_0_#111] space-y-3">
-              <Skeleton variant="line" className="h-5 w-28" />
-              <Skeleton variant="block" className="h-10 w-full" />
+            {/* Share card (SECONDARY) */}
+            <section className="rounded-[16px] border-[1.5px] border-[#111] bg-white p-5 space-y-3">
+              <Skeleton variant="line" className="h-5 w-20" />
+              <Skeleton variant="block" className="mx-auto h-28 w-28" />
               <div className="grid grid-cols-2 gap-2">
                 <Skeleton variant="button" className="w-full" />
                 <Skeleton variant="button" className="w-full" />
               </div>
-            </section>
-
-            {/* First-steps checklist */}
-            <section className="rounded-[16px] border-[2px] border-[#111] bg-white p-5 shadow-[3px_3px_0_#111] space-y-3">
-              <Skeleton variant="line" className="h-5 w-32" />
-              <Skeleton variant="block" className="h-11 w-full" />
-              <Skeleton variant="block" className="h-11 w-full" />
-              <Skeleton variant="block" className="h-11 w-full" />
             </section>
           </aside>
         </div>

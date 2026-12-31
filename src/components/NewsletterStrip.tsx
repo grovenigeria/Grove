@@ -94,6 +94,8 @@ export function NewsletterStrip() {
 
       setSubscribed(true);
       setEmail("");
+      setTurnstileToken("");
+      setTurnstileResetKey((k) => k + 1);
       if (!reducedMotion) {
         confetti({
           particleCount: 40,
@@ -382,12 +384,23 @@ export function NewsletterStrip() {
                           className="h-4 w-4 animate-spin rounded-full border-2 border-[#FFF6E5] border-t-transparent"
                         />
                       )}
-                      <span>{submitting ? "Joining..." : "Join"}</span>
+                      <span>
+                        {submitting
+                          ? "Joining..."
+                          : turnstileEnabled && !turnstileToken
+                            ? "Verifying..."
+                            : "Join"}
+                      </span>
                     </button>
                   </div>
 
                   <TurnstileWidget
-                    onVerify={setTurnstileToken}
+                    onVerify={(token) => {
+                      setTurnstileToken(token);
+                      if (token) setErrorMsg(null);
+                    }}
+                    onExpire={() => setErrorMsg("Security check expired, please try again.")}
+                    onError={() => setErrorMsg("Security check expired, please try again.")}
                     size="flexible"
                     resetKey={turnstileResetKey}
                   />

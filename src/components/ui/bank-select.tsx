@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { apiFetch } from "@/lib/api-fetch";
 import { NIGERIAN_BANKS } from "@/lib/nigerian-banks";
 
 export interface BankOption {
@@ -28,11 +29,12 @@ export function BankSelect({ value, onChange, id = "bank-select" }: BankSelectPr
 
   useEffect(() => {
     let active = true;
-    fetch("/api/payouts/banks")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!active || !Array.isArray(d?.banks) || d.banks.length === 0) return;
-        setBanks(d.banks as BankOption[]);
+    apiFetch<{ banks?: BankOption[] }>("/api/payouts/banks")
+      .then((res) => {
+        if (!active || !res.ok || !Array.isArray(res.data?.banks) || res.data.banks.length === 0) {
+          return;
+        }
+        setBanks(res.data.banks);
       })
       .catch(() => {});
     return () => {

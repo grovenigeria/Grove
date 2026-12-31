@@ -1,14 +1,39 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { AppShell } from "@/components/AppShell";
 import { DashboardClient } from "@/components/DashboardClient";
 import { DashboardSkeletonBody } from "@/components/ui/skeletons";
+import { SessionIssueBanner } from "@/components/ui/error-state";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getVerifiedAdmin } from "@/lib/admin-auth";
+import {
+  extractAuthErrorCode,
+  hasSupabaseSessionCookie,
+  logAuthRedirectDecision,
+} from "@/lib/auth-session";
 import { computeOwnerAvailableBalanceKobo, getGiftOwnerReceivesKobo } from "@/lib/owner-balance";
+
+function computeWeekRaisedKobo(
+  gifts: Array<{
+    created_at: string;
+    amount_kobo: number;
+    charge_kobo?: number | null;
+    fee_kobo?: number | null;
+    cover_fee?: boolean | null;
+  }>
+): number {
+  const weekCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  return gifts.reduce((sum, g) => {
+    const ts = new Date(g.created_at).getTime();
+    return Number.isFinite(ts) && ts >= weekCutoff
+      ? sum + getGiftOwnerReceivesKobo(g)
+      : sum;
+  }, 0);
+}
 
 async function DashboardContent() {
   await connection();
@@ -32,11 +57,37 @@ async function DashboardContent() {
     );
   }
 
+  const cookieStore = await cookies();
+  const hasCookie = hasSupabaseSessionCookie(cookieStore.getAll());
+
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
 
   if (!user || !user.email_confirmed_at) {
+    if (hasCookie && (authError || !user)) {
+      logAuthRedirectDecision({
+        reason: "dashboard_cookie_present_auth_error",
+        route: "/dashboard",
+        errorCode: authError ? extractAuthErrorCode(authError) : "no_user_with_cookie",
+      });
+      return (
+        <AppShell>
+          <div className="mx-auto max-w-2xl py-6">
+            <SessionIssueBanner
+              mode={authError ? "transient" : "expired"}
+              signInHref="/login?redirectTo=/dashboard"
+            />
+          </div>
+        </AppShell>
+      );
+    }
+    logAuthRedirectDecision({
+      reason: user ? "dashboard_unconfirmed_email" : "dashboard_no_session_cookie",
+      route: "/dashboard",
+      errorCode: authError ? extractAuthErrorCode(authError) : "no_cookie",
+    });
     redirect("/login");
   }
 
@@ -44,7 +95,7 @@ async function DashboardContent() {
 
   const { data: trees } = await admin
     .from("trees")
-    .select("id, slug, title, theme, created_at")
+    .select("id, slug, title, theme, kind, item_name, item_icon, created_at")
     .eq("owner_id", user.id)
     .eq("is_active", true)
     .is("deleted_at", null)
@@ -94,6 +145,7 @@ async function DashboardContent() {
   const gifts = giftsRes.data ?? [];
   const totalBoxes = gifts.reduce((sum, g) => sum + Number(g.quantity || 1), 0);
   const totalRaisedKobo = gifts.reduce((sum, g) => sum + getGiftOwnerReceivesKobo(g), 0);
+  const weekRaisedKobo = computeWeekRaisedKobo(gifts);
 
   const ledgerRows = ledgerRes.data ?? [];
   const availableBalanceKobo =
@@ -122,9 +174,13 @@ async function DashboardContent() {
           slug: activeTree.slug,
           title: activeTree.title,
           theme: activeTree.theme,
+          kind: activeTree.kind ?? "gift",
+          itemName: activeTree.item_name ?? "Gift box",
+          itemIcon: activeTree.item_icon ?? "gift",
           totalBoxes,
           giftCount: gifts.length,
           totalRaisedKobo,
+          weekRaisedKobo,
           availableBalanceKobo,
           recentGifts: gifts.slice(0, 6),
         }}

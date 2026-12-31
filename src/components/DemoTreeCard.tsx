@@ -4,6 +4,7 @@ import { useState } from "react";
 import confetti from "canvas-confetti";
 import type { PublicGift, PublicTreePayload } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
+import { getPublicBaseUrl } from "@/lib/public-url";
 import { GiftTree } from "./GiftTree";
 import { WishModal } from "./WishModal";
 import { DropGiftModal } from "./DropGiftModal";
@@ -72,7 +73,7 @@ export function DemoTreeCard({ initialPayload }: DemoTreeCardProps) {
   }
 
   async function handleShare() {
-    const shareUrl = `${window.location.origin}/demo`;
+    const shareUrl = `${getPublicBaseUrl()}/demo`;
     if (navigator.share) {
       try {
         await navigator.share({

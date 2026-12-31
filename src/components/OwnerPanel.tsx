@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toPng } from "html-to-image";
-import { CheckCircle2, Copy, Download, Eye, EyeOff, Gift } from "lucide-react";
+import { CheckCircle2, Copy, Download, Eye, EyeOff } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import type { ContributorNamePolicy, ItemIconId, OwnerTreePayload, TreeKind } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
+import { getPublicBaseUrl } from "@/lib/public-url";
 import { getGiftOwnerReceivesKobo, getGiftPaidKobo } from "@/lib/owner-balance";
 import {
   canSaveVerifiedBank,
@@ -16,14 +17,20 @@ import {
 } from "@/lib/bank-resolver";
 import { findNigerianBank } from "@/lib/nigerian-banks";
 import { createClient } from "@/lib/supabase/client";
-import { SAFE_ITEM_ICONS, TREE_KINDS } from "@/lib/tree-config";
+import { apiFetch } from "@/lib/api-fetch";
+import {
+  handleClientAuthFailure,
+  logAuthRedirectDecision,
+} from "@/lib/auth-session";
+import { formatTreeCountLabel, SAFE_ITEM_ICONS, TREE_KINDS } from "@/lib/tree-config";
 import { buildCsv } from "@/lib/csv";
 import { ItemIcon } from "./ItemIcon";
 import { BankSelect } from "./ui/bank-select";
 import { MediaUploadField } from "./ui/media-upload-field";
 import { useToast } from "./ToastProvider";
 import { ButtonSpinner, useDelayedPending } from "./ui/skeleton";
-import { LoadErrorCard, OwnerPanelSkeleton } from "./ui/skeletons";
+import { ErrorState, SessionIssueBanner, toastApiError } from "./ui/error-state";
+import { OwnerPanelSkeleton } from "./ui/skeletons";
 
 export interface ExtendedOwnerPayload extends OwnerTreePayload {
   summary?: {
@@ -60,6 +67,8 @@ interface OwnerPanelProps {
 
 const PRIMARY_CARD =
   "rounded-[16px] border-[2px] border-[#111] bg-white shadow-[3px_3px_0_#111]";
+const SECONDARY_CARD =
+  "rounded-[16px] border-[1.5px] border-[#111] bg-white";
 const SECONDARY_SURFACE =
   "rounded-[14px] border-[1.5px] border-[#111] bg-[#FFF6E5]/80";
 const BTN_BASE =
@@ -79,11 +88,13 @@ export function OwnerPanel({
   onCopyLink,
 }: OwnerPanelProps) {
   const router = useRouter();
+  const channelSuffix = useId();
   const { showToast } = useToast();
   const reducedMotion = useReducedMotion();
   const [data, setData] = useState<ExtendedOwnerPayload | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryingSession, setRetryingSession] = useState(false);
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [payoutLoading, setPayoutLoading] = useState(false);
@@ -140,57 +151,131 @@ export function OwnerPanel({
     showToastRef.current = showToast;
   }, [onDataSync, onVisibilityChanged, showToast]);
 
-  const [sessionExpired, setSessionExpired] = useState(false);
+  const [authIssue, setAuthIssue] = useState<"transient" | "expired" | null>(null);
   const showSkeleton = useDelayedPending(loading, 150);
-  const sessionExpiredRef = useRef(false);
+  const authIssueRef = useRef<"transient" | "expired" | null>(null);
   const consecutiveErrorsRef = useRef(0);
 
   const fetchOwnerData = useCallback(
-    async (options?: { silent?: boolean; notifyNewGift?: boolean }): Promise<boolean> => {
-      if (sessionExpiredRef.current) return false;
+    async (options?: {
+      silent?: boolean;
+      notifyNewGift?: boolean;
+    }): Promise<boolean> => {
+      if (authIssueRef.current && options?.silent) {
+        return false;
+      }
 
-      // Never fetch/poll while signed out
+      const route =
+        typeof window !== "undefined" ? window.location.pathname : "/dashboard";
       const supabase = createClient();
+
       if (supabase) {
         const { data: sessionData } = await supabase.auth.getSession();
         if (!sessionData?.session) {
-          sessionExpiredRef.current = true;
-          setSessionExpired(true);
-          setLoading(false);
-          return false;
+          const outcome = await handleClientAuthFailure({
+            supabase,
+            route,
+            reason: "owner_panel_no_session",
+            delayMs: 0,
+          });
+          if (outcome !== "recovered") {
+            authIssueRef.current = outcome;
+            setAuthIssue(outcome);
+            setLoading(false);
+            return false;
+          }
         }
       }
 
       if (!options?.silent) {
         setLoading(true);
       }
-      setLoadError(false);
+      setLoadError(null);
+
       try {
-        const [ownerRes, bankRes] = await Promise.all([
-          fetch(`/api/trees/${slug}/owner`, { cache: "no-store" }),
-          fetch("/api/payouts/settings", { cache: "no-store" }),
+        type BankSettingsResp = {
+          settings?: {
+            bank_code?: string;
+            bank_name?: string;
+            account_number?: string;
+            account_name?: string;
+          } | null;
+          bank?: {
+            bank_code?: string;
+            bank_name?: string;
+            account_number?: string;
+            account_name?: string;
+          } | null;
+          bankVerified?: boolean;
+          minPayoutKobo?: number;
+        };
+
+        let [ownerRes, bankRes] = await Promise.all([
+          apiFetch<ExtendedOwnerPayload>(`/api/trees/${slug}/owner`, {
+            cache: "no-store",
+          }),
+          apiFetch<BankSettingsResp>("/api/payouts/settings", {
+            cache: "no-store",
+          }),
         ]);
 
-        if (ownerRes.status === 401 || bankRes.status === 401) {
-          sessionExpiredRef.current = true;
-          setSessionExpired(true);
+        const got401 =
+          (!ownerRes.ok && ownerRes.error.status === 401) ||
+          (!bankRes.ok && bankRes.error.status === 401);
+
+        if (got401) {
+          const outcome = await handleClientAuthFailure({
+            supabase,
+            route,
+            reason: "owner_panel_401",
+          });
+          if (outcome === "recovered") {
+            [ownerRes, bankRes] = await Promise.all([
+              apiFetch<ExtendedOwnerPayload>(`/api/trees/${slug}/owner`, {
+                cache: "no-store",
+              }),
+              apiFetch<BankSettingsResp>("/api/payouts/settings", {
+                cache: "no-store",
+              }),
+            ]);
+          } else {
+            authIssueRef.current = outcome;
+            setAuthIssue(outcome);
+            setLoading(false);
+            return false;
+          }
+        }
+
+        if (
+          (!ownerRes.ok && ownerRes.error.status === 401) ||
+          (!bankRes.ok && bankRes.error.status === 401)
+        ) {
+          logAuthRedirectDecision({
+            reason: "owner_panel_401_after_retry",
+            route,
+            errorCode: "http_401",
+          });
+          authIssueRef.current = "expired";
+          setAuthIssue("expired");
           setLoading(false);
-          if (typeof window !== "undefined") {
-            const redirectTo = encodeURIComponent(
-              window.location.pathname + window.location.search
-            );
-            router.replace(`/login?redirectTo=${redirectTo}`);
+          return false;
+        }
+
+        authIssueRef.current = null;
+        setAuthIssue(null);
+
+        if (!ownerRes.ok) {
+          consecutiveErrorsRef.current += 1;
+          if (!options?.silent) {
+            setLoadError(ownerRes.error.message);
+          } else {
+            toastApiError(showToastRef.current, ownerRes.error);
           }
           return false;
         }
 
-        if (!ownerRes.ok) {
-          consecutiveErrorsRef.current += 1;
-          if (!options?.silent) setLoadError(true);
-          return false;
-        }
         consecutiveErrorsRef.current = 0;
-        const json: ExtendedOwnerPayload = await ownerRes.json();
+        const json = ownerRes.data;
 
         // Detect newly confirmed gifts after initial load
         const currentConfirmedIds = new Set(
@@ -224,7 +309,7 @@ export function OwnerPanel({
         let nextBankSummary: OwnerBankSummary = bankSummaryRef.current;
 
         if (bankRes.ok) {
-          const b = await bankRes.json();
+          const b = bankRes.data;
           const s = b.settings ?? b.bank ?? null;
           if (s) {
             const verified =
@@ -256,7 +341,7 @@ export function OwnerPanel({
                 : {
                     bankCode: s.bank_code || "",
                     accountNumber: s.account_number || "",
-                    verifiedName: verified ? s.account_name : null,
+                    verifiedName: verified ? (s.account_name ?? null) : null,
                     confirmed: verified,
                   }
             );
@@ -290,14 +375,26 @@ export function OwnerPanel({
         return true;
       } catch {
         consecutiveErrorsRef.current += 1;
-        if (!options?.silent) setLoadError(true);
+        if (!options?.silent) {
+          setLoadError("Something went wrong on our side. Try again.");
+        }
         return false;
       } finally {
         if (!options?.silent) setLoading(false);
       }
     },
-    [router, slug]
+    [slug]
   );
+
+  async function handleRetrySession() {
+    setRetryingSession(true);
+    authIssueRef.current = null;
+    try {
+      await fetchOwnerData({ silent: Boolean(data) });
+    } finally {
+      setRetryingSession(false);
+    }
+  }
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -308,18 +405,18 @@ export function OwnerPanel({
   // Live updates via Supabase Realtime for the owner's tree + >=15s fallback poll with backoff
   const treeId = data?.tree.id;
   useEffect(() => {
-    if (!treeId || sessionExpired) return;
+    if (!treeId || authIssue !== null) return;
     const supabase = createClient();
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
     let cancelled = false;
 
     function scheduleNextPoll() {
-      if (cancelled || sessionExpiredRef.current || fallbackTimer) return;
+      if (cancelled || authIssueRef.current || fallbackTimer) return;
       const errors = consecutiveErrorsRef.current;
       const delayMs = Math.min(120_000, 20_000 * Math.pow(2, errors));
       fallbackTimer = setTimeout(async () => {
         fallbackTimer = null;
-        if (cancelled || sessionExpiredRef.current) return;
+        if (cancelled || authIssueRef.current) return;
         await fetchOwnerData({ silent: true, notifyNewGift: true });
         scheduleNextPoll();
       }, delayMs);
@@ -339,16 +436,24 @@ export function OwnerPanel({
       };
     }
 
-    const { data: authSub } = supabase.auth.onAuthStateChange((_ev, session) => {
-      if (!session) {
-        sessionExpiredRef.current = true;
-        setSessionExpired(true);
+    const { data: authSub } = supabase.auth.onAuthStateChange((ev, session) => {
+      if (ev === "SIGNED_OUT") {
+        logAuthRedirectDecision({
+          reason: "auth_state_signed_out",
+          route: typeof window !== "undefined" ? window.location.pathname : "/dashboard",
+          errorCode: "SIGNED_OUT",
+        });
+        authIssueRef.current = "expired";
+        setAuthIssue("expired");
         stopFallbackPolling();
+      } else if (session) {
+        authIssueRef.current = null;
+        setAuthIssue(null);
       }
     });
 
     const channel = supabase
-      .channel(`owner-tree-${treeId}`)
+      .channel(`owner-tree-${treeId}-${channelSuffix}`)
       .on(
         "postgres_changes",
         {
@@ -392,14 +497,14 @@ export function OwnerPanel({
       authSub.subscription.unsubscribe();
       void supabase.removeChannel(channel);
     };
-  }, [fetchOwnerData, sessionExpired, treeId]);
+  }, [fetchOwnerData, authIssue, treeId, channelSuffix]);
 
   async function handleCopyLink() {
     if (onCopyLink) {
       onCopyLink();
       return;
     }
-    const url = `${window.location.origin}/${slug}`;
+    const url = `${getPublicBaseUrl()}/${slug}`;
     await navigator.clipboard.writeText(url);
     setCopied(true);
     showToast("Link copied!", "success");
@@ -986,36 +1091,33 @@ export function OwnerPanel({
   }
 
   async function handleEndTree() {
-    const res = await fetch(`/api/trees/${slug}/owner`, { method: "DELETE" });
-    const json = await res.json().catch(() => ({}));
-    if (res.ok) {
-      showToast("Tree ended. Your history and payouts are kept.", "info");
-      router.push("/dashboard");
-      router.refresh();
-    } else {
-      showToast(json.error || "Could not end tree.", "error");
+    if (authIssue) return;
+    try {
+      const res = await apiFetch(`/api/trees/${slug}/owner`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        showToast("Tree ended. Your history and payouts are kept.", "info");
+        router.push("/dashboard");
+        router.refresh();
+      } else {
+        if (res.error.status === 401) {
+          authIssueRef.current = "expired";
+          setAuthIssue("expired");
+        }
+        toastApiError(showToast, res.error, "Could not end tree.");
+      }
+    } catch {
+      showToast("Something went wrong on our side. Try again.", "error");
     }
   }
 
-  if (sessionExpired) {
-    return (
-      <div className={`${PRIMARY_CARD} p-6 text-center space-y-3`}>
-        <h2 className="font-display text-2xl text-[#12372A]">Session expired</h2>
-        <p className="text-sm text-[#111]/70">
-          Your session has expired. Please sign in again to manage your Grove page.
-        </p>
-        <button
-          type="button"
-          onClick={() => router.push("/login?redirectTo=/dashboard")}
-          className={`${BTN_PRIMARY} px-5 text-sm`}
-        >
-          Sign in
-        </button>
-      </div>
-    );
-  }
+  const signInRedirectHref =
+    typeof window !== "undefined"
+      ? `/login?redirectTo=${encodeURIComponent(window.location.pathname + window.location.search)}`
+      : "/login?redirectTo=/dashboard";
 
-  if (loading) {
+  if (loading && !data) {
     return showSkeleton ? (
       <OwnerPanelSkeleton onRetry={() => void fetchOwnerData()} />
     ) : (
@@ -1023,11 +1125,22 @@ export function OwnerPanel({
     );
   }
 
-  if (loadError) {
+  if (!data && authIssue) {
     return (
-      <LoadErrorCard
+      <SessionIssueBanner
+        mode={authIssue}
+        onRetry={() => void handleRetrySession()}
+        retrying={retryingSession}
+        signInHref={signInRedirectHref}
+      />
+    );
+  }
+
+  if (!data && loadError) {
+    return (
+      <ErrorState
         title="Could not load owner controls"
-        message="We couldn't fetch your tree ledger and payout settings. Please try again."
+        message={loadError}
         onRetry={() => void fetchOwnerData()}
       />
     );
@@ -1075,6 +1188,14 @@ export function OwnerPanel({
 
   return (
     <section aria-label="Tree owner controls" className="space-y-6 text-[#111]">
+      {authIssue && (
+        <SessionIssueBanner
+          mode={authIssue}
+          onRetry={() => void handleRetrySession()}
+          retrying={retryingSession}
+          signInHref={signInRedirectHref}
+        />
+      )}
       {!hideShareActions && (
         <div className={`${PRIMARY_CARD} flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between`}>
           <div>
@@ -1131,19 +1252,27 @@ export function OwnerPanel({
         </div>
       )}
 
-      {/* Recent Gifts Timeline (My tree tab) */}
+      {/* Recent Activity (My tree tab) */}
       {showTreeSection && (
-        <div className={`${PRIMARY_CARD} p-5 sm:p-6`}>
+        <div className={`${SECONDARY_CARD} p-5 sm:p-6`}>
           <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#111]/10">
             <div>
-              <h2 className="font-display text-2xl text-[#12372A]">Recent gifts</h2>
+              <h2 className="font-display text-2xl text-[#12372A]">Recent activity</h2>
               <p className="text-xs text-[#111]/60">
-                Updates live as contributions arrive
+                {tree.kind === "support"
+                  ? "Updates live as supporters contribute"
+                  : tree.kind === "fundraiser"
+                    ? "Updates live as contributions arrive"
+                    : "Updates live as gifts arrive"}
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <span className="rounded-full border border-[#111]/20 bg-[#FFF6E5] px-3 py-1 text-xs font-bold tabular-nums text-[#12372A]">
-                {gifts.length} {gifts.length === 1 ? "gift" : "gifts"}
+              <span className="rounded-full border-[1.5px] border-[#111] bg-[#FFF6E5] px-3 py-1 text-xs font-bold tabular-nums text-[#12372A]">
+                {formatTreeCountLabel({
+                  count: gifts.length,
+                  kind: tree.kind ?? "gift",
+                  itemName: tree.item_name,
+                })}
               </span>
               {gifts.length > 0 && (
                 <button
@@ -1159,20 +1288,24 @@ export function OwnerPanel({
           </div>
 
           {gifts.length === 0 ? (
-            <div className="py-8 text-center">
-              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-[14px] border border-[#111]/20 bg-[#FFF6E5] text-[#12372A]">
-                <Gift className="h-5 w-5" aria-hidden="true" />
+            <div className="py-6 text-center">
+              <div className="mx-auto mb-2.5 flex h-10 w-10 items-center justify-center rounded-[12px] border-[1.5px] border-[#111] bg-[#FFF6E5] text-[#12372A]">
+                <ItemIcon icon={tree.item_icon ?? "gift"} className="h-5 w-5" />
               </div>
-              <p className="font-display text-lg text-[#12372A]">No gifts yet</p>
-              <p className="mt-1 text-sm text-[#111]/65">
-                Share your link to get your first box
+              <p className="font-display text-lg text-[#12372A]">No activity yet</p>
+              <p className="mt-1 text-xs font-medium text-[#111]/65">
+                {tree.kind === "support"
+                  ? "Share your link to get your first supporter"
+                  : tree.kind === "fundraiser"
+                    ? "Share your link to get your first contribution"
+                    : "Share your link to get your first gift"}
               </p>
               <button
                 type="button"
                 onClick={() => void handleCopyLink()}
-                className={`${BTN_PRIMARY} mt-4 px-5 text-sm`}
+                className={`${BTN_PRIMARY} mt-3.5 px-5 text-xs`}
               >
-                <Copy className="h-4 w-4" aria-hidden="true" />
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{copied ? "Copied!" : "Copy link"}</span>
               </button>
             </div>
@@ -1195,33 +1328,34 @@ export function OwnerPanel({
                   <Wrapper
                     key={g.id}
                     {...motionProps}
-                    className={`flex flex-col gap-3 py-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${
+                    className={`flex flex-col gap-3 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${
                       isNew ? "bg-[#ECF8EF]/70 -mx-2 px-2 rounded-[10px]" : ""
                     }`}
                   >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-bold text-[#111]">
-                          {g.is_anonymous ? "Anonymous" : g.giver_name}
-                        </span>
-                        <span className="rounded-full border border-[#111]/20 bg-[#FFF6E5] px-2.5 py-0.5 font-body tabular-nums text-[11px] font-bold text-[#111]">
-                          ×{g.quantity || 1} {g.quantity === 1 ? "box" : "boxes"}
-                        </span>
-                        <span className="text-xs font-bold tabular-nums text-[#12372A]">
-                          You receive {formatNaira(youReceive)}
-                        </span>
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-[#111] bg-[#FFF6E5] text-[#12372A]">
+                        <ItemIcon icon={tree.item_icon ?? "gift"} className="h-4 w-4" />
                       </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-bold text-[#111]">
+                            {g.is_anonymous ? "Anonymous" : g.giver_name}
+                          </span>
+                          <span className="text-xs font-bold tabular-nums text-[#12372A]">
+                            You receive {formatNaira(youReceive)}
+                          </span>
+                          <span className="font-body tabular-nums text-[11px] text-[#111]/55">
+                            · Giver paid {formatNaira(paid)} ·{" "}
+                            {new Date(g.created_at).toLocaleDateString()}
+                          </span>
+                        </div>
 
-                      <p className="font-body tabular-nums text-xs text-[#111]/55">
-                        Giver paid {formatNaira(paid)} ·{" "}
-                        {new Date(g.created_at).toLocaleDateString()}
-                      </p>
-
-                      {g.message && (
-                        <p className="break-words text-sm text-[#111]/85">
-                          &ldquo;{g.message}&rdquo;
-                        </p>
-                      )}
+                        {g.message && (
+                          <p className="break-words text-sm text-[#111]/85">
+                            &ldquo;{g.message}&rdquo;
+                          </p>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1462,7 +1596,7 @@ export function OwnerPanel({
           </div>
 
           {/* Payout Requests History */}
-          <div className={`${PRIMARY_CARD} space-y-4 p-5 sm:p-6`}>
+          <div className={`${SECONDARY_CARD} space-y-4 p-5 sm:p-6`}>
             <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
               <div>
                 <h3 className="font-display text-xl text-[#12372A]">Payout Requests</h3>

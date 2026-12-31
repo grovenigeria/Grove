@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { getPublicBaseUrl } from "@/lib/public-url";
 import { Logo } from "@/components/Logo";
 import { useToast } from "@/components/ToastProvider";
 
@@ -127,7 +128,7 @@ export function AppShell({
       router.push("/new");
       return;
     }
-    const url = `${window.location.origin}/${treeSlug}`;
+    const url = `${getPublicBaseUrl()}/${treeSlug}`;
     if (navigator.share) {
       try {
         await navigator.share({ title: "My Grove Tree", url });
@@ -225,46 +226,15 @@ export function AppShell({
   }
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#FFF6E5] text-[#111] pb-[calc(88px+env(safe-area-inset-bottom))] lg:pb-10">
+    <div className="min-h-screen overflow-x-hidden bg-[#FFF6E5] text-[#111] pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-10">
       <Suspense fallback={null}>
         <SearchParamsTabSync onTabChange={setActiveTab} />
       </Suspense>
       <header className="sticky top-0 z-40 border-b-[1.5px] border-[#111] bg-[#FFF6E5]/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-16 max-w-[1120px] items-center justify-between gap-4 px-4">
-          <div className="flex items-center gap-6">
-            <Link href="/dashboard" aria-label="Grove dashboard">
-              <Logo variant="color" size="sm" />
-            </Link>
-
-            <nav aria-label="App navigation" className="hidden items-center gap-1 lg:flex">
-              {navItems.map((item) =>
-                item.kind === "share" ? (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => void handleShare()}
-                    className="rounded-full px-3.5 py-1.5 text-sm font-bold text-[#111] hover:bg-white cursor-pointer"
-                  >
-                    {item.label}
-                  </button>
-                ) : (
-                  <Link
-                    key={item.label}
-                    href={item.href}
-                    scroll={false}
-                    onClick={(e) => handleNavClick(e, item)}
-                    className={`rounded-full px-3.5 py-1.5 text-sm font-bold transition-colors ${
-                      isTabActive(item)
-                        ? "border border-[#12372A]/20 bg-[#7BD389]/85 text-[#111]"
-                        : "text-[#111]/80 hover:bg-white hover:text-[#111]"
-                    }`}
-                  >
-                    {item.label}
-                  </Link>
-                )
-              )}
-            </nav>
-          </div>
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4">
+          <Link href="/dashboard" aria-label="Grove dashboard">
+            <Logo variant="color" size="sm" />
+          </Link>
 
           <div ref={menuRef} className="relative">
             <button
@@ -315,12 +285,12 @@ export function AppShell({
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1120px] px-4 py-8">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:py-8">{children}</main>
 
-      {/* Mobile Bottom Floating Dock */}
+      {/* Mobile Bottom Fixed Tab Bar */}
       <nav
         aria-label="Mobile app navigation"
-        className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 mx-auto grid max-w-md grid-cols-4 gap-1 rounded-[14px] border-[1.5px] border-[#111] bg-white p-1.5 shadow-[3px_3px_0_#111] lg:hidden"
+        className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 mx-auto grid max-w-md grid-cols-4 gap-1 rounded-[16px] border-[2px] border-[#111] bg-white p-1.5 shadow-[3px_3px_0_#111] md:hidden"
       >
         {navItems.map((item) => {
           const active = isTabActive(item);

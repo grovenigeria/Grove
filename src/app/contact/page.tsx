@@ -4,11 +4,16 @@ import { useState } from "react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { ArtSlot } from "@/components/ArtSlot";
+import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { ButtonSpinner } from "@/components/ui/skeleton";
 
 export default function ContactPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
   const [sent, setSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -16,15 +21,24 @@ export default function ContactPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !email.trim() || !message.trim()) return;
+    if (turnstileEnabled && !turnstileToken) {
+      setError("Please complete the security check and try again.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, message }),
+        body: JSON.stringify({
+          name,
+          email,
+          message,
+          turnstileToken: turnstileToken || undefined,
+        }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || "Could not send message.");
       } else {
@@ -33,9 +47,13 @@ export default function ContactPage() {
     } catch {
       setError("Network error. Please try again.");
     } finally {
+      setTurnstileToken("");
+      setTurnstileResetKey((k) => k + 1);
       setSubmitting(false);
     }
   }
+
+  const awaitingTurnstile = turnstileEnabled && !turnstileToken;
 
   return (
     <div className="min-h-screen bg-[#FFF6E5] text-[#111]">
@@ -150,6 +168,16 @@ export default function ContactPage() {
                       className="nb-input w-full px-4 py-3 text-base font-medium"
                     />
                   </div>
+                  <TurnstileWidget
+                    onVerify={(token) => {
+                      setTurnstileToken(token);
+                      if (token) setError(null);
+                    }}
+                    onExpire={() => setError("Security check expired, please try again.")}
+                    onError={() => setError("Security check expired, please try again.")}
+                    size="flexible"
+                    resetKey={turnstileResetKey}
+                  />
                   {error && (
                     <div className="rounded-[14px] border-[2px] border-[#111] bg-[#FF6B35]/20 p-3 text-xs font-bold">
                       {error}
@@ -157,10 +185,17 @@ export default function ContactPage() {
                   )}
                   <button
                     type="submit"
-                    disabled={submitting}
-                    className="nb-btn flex min-h-[52px] w-full items-center justify-center bg-[#FF6B35] px-6 font-bold text-base text-[#111]"
+                    disabled={submitting || awaitingTurnstile}
+                    className="nb-btn flex min-h-[52px] w-full items-center justify-center gap-2 bg-[#FF6B35] px-6 font-bold text-base text-[#111]"
                   >
-                    {submitting ? "Sending..." : "Send message"}
+                    {(submitting || awaitingTurnstile) && <ButtonSpinner />}
+                    <span>
+                      {submitting
+                        ? "Sending..."
+                        : awaitingTurnstile
+                          ? "Verifying..."
+                          : "Send message"}
+                    </span>
                   </button>
                 </form>
               )}

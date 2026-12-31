@@ -782,7 +782,12 @@ export function DropGiftModal({
                 </div>
 
                 <TurnstileWidget
-                  onVerify={setTurnstileToken}
+                  onVerify={(token) => {
+                    setTurnstileToken(token);
+                    if (token) setError(null);
+                  }}
+                  onExpire={() => setError("Security check expired, please try again.")}
+                  onError={() => setError("Security check expired, please try again.")}
                   size="flexible"
                   resetKey={turnstileResetKey}
                 />

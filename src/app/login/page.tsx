@@ -7,6 +7,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Logo } from "@/components/Logo";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { logAuthRedirectDecision } from "@/lib/auth-session";
 import { PasswordInput } from "@/components/ui/password-input";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -358,6 +359,11 @@ function LoginForm() {
           setFailureCount((c) => c + 1);
           setError(IS_DEV ? `[signin] ${signInErr.message}` : "Invalid email or password.");
         } else if (signInData.user && !isUserEmailConfirmed(signInData.user)) {
+          logAuthRedirectDecision({
+            reason: "login_unconfirmed_email_signout",
+            route: "/login",
+            errorCode: "email_not_confirmed",
+          });
           await supabase.auth.signOut();
           await supabase.auth.resend({
             type: "signup",

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { extractAuthErrorCode, logAuthRedirectDecision } from "@/lib/auth-session";
 
 export async function GET(req: NextRequest) {
   const { searchParams, origin } = req.nextUrl;
@@ -22,6 +23,11 @@ export async function GET(req: NextRequest) {
     if (supabase) {
       const { error } = await supabase.auth.exchangeCodeForSession(code);
       if (error) {
+        logAuthRedirectDecision({
+          reason: "auth_callback_exchange_failed",
+          route: "/auth/callback",
+          errorCode: extractAuthErrorCode(error),
+        });
         const failPath =
           safeNext === "/reset-password"
             ? "/reset-password?error=auth_callback_failed"
