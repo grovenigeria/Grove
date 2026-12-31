@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -363,6 +364,10 @@ export async function PATCH(
     targetId: tree.id,
     metadata: { updatedKeys: Object.keys(updateFields) },
   });
+
+  revalidatePath(`/${slug}`);
+  revalidatePath(`/${slug}/opengraph-image`);
+  revalidatePath(`/api/trees/${slug}/share`);
 
   return NextResponse.json({ ok: true });
 }

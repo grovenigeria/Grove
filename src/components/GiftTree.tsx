@@ -6,9 +6,9 @@ import type { PublicGift, TreeKind, TreeMode, TreeThemeId } from "@/lib/types";
 import { getEmptyStagePrompt } from "@/lib/tree-config";
 import {
   GROWTH_STAGES,
-  getGrowthStage,
   getGroveSaplingCount,
   getTreeScale,
+  resolveTreeGrowth,
 } from "@/lib/growth";
 import {
   computeDeterministicOrnamentPlacements,
@@ -22,6 +22,8 @@ interface GiftTreeProps {
   kind?: TreeKind;
   mode?: TreeMode;
   totalBoxes?: number;
+  totalRaisedKobo?: number | null;
+  goalAmountKobo?: number | null;
   gifts: PublicGift[];
   onSelectGift: (gift: PublicGift) => void;
   newlyAddedIds?: Set<string>;
@@ -76,6 +78,8 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
       kind = "gift",
       mode = "boxes",
       totalBoxes,
+      totalRaisedKobo,
+      goalAmountKobo,
       gifts,
       onSelectGift,
       newlyAddedIds,
@@ -104,7 +108,12 @@ export const GiftTree = forwardRef<HTMLDivElement, GiftTreeProps>(
 
     const boxesCount =
       totalBoxes ?? gifts.reduce((acc, g) => acc + (g.quantity || 1), 0);
-    const stage = getGrowthStage(boxesCount);
+    const stage = resolveTreeGrowth({
+      kind,
+      totalBoxes: boxesCount,
+      totalRaisedKobo,
+      goalAmountKobo,
+    }).stage;
     const treeScale = getTreeScale(boxesCount);
     const saplingCount = getGroveSaplingCount(boxesCount);
     const canopyMeta = getStageCanopy(stage.stageNumber);

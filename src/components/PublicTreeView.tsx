@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import confetti from "canvas-confetti";
 import type { PublicGift, PublicTreePayload } from "@/lib/types";
-import { getGrowthStage, getNextGrowthStage } from "@/lib/growth";
+import { getFundraiserDeadlineStatus, resolveTreeGrowth } from "@/lib/growth";
 import {
-  computeGoalProgress,
   formatTreeCountLabel,
   getTapOrnamentHint,
+  normalizeQuickPicks,
   pluralize,
   resolveTreeCta,
 } from "@/lib/tree-config";
@@ -43,6 +43,8 @@ export function PublicTreeView({
   const [isDropOpen, setIsDropOpen] = useState(false);
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [ownerMode, setOwnerMode] = useState(false);
+  const [modalInitialQty, setModalInitialQty] = useState<number>(1);
+  const [modalInitialCustom, setModalInitialCustom] = useState<boolean>(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const [newlyAddedIds, setNewlyAddedIds] = useState<Set<string>>(new Set());
   const [shaking, setShaking] = useState(false);
@@ -54,7 +56,14 @@ export function PublicTreeView({
   const [sharingImage, setSharingImage] = useState(false);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
   const treeRef = useRef<HTMLDivElement>(null);
-  const prevStageIdxRef = useRef<number>(getGrowthStage(initialPayload.totalBoxes).index);
+  const prevStageIdxRef = useRef<number>(
+    resolveTreeGrowth({
+      kind: initialPayload.tree.kind,
+      totalBoxes: initialPayload.totalBoxes,
+      totalRaisedKobo: initialPayload.totalRaisedKobo,
+      goalAmountKobo: initialPayload.tree.goal_amount_kobo,
+    }).stage.index
+  );
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -88,7 +97,12 @@ export function PublicTreeView({
       });
       if (res.ok) {
         const fresh: PublicTreePayload = await res.json();
-        const nextStage = getGrowthStage(fresh.totalBoxes);
+        const nextStage = resolveTreeGrowth({
+          kind: fresh.tree.kind,
+          totalBoxes: fresh.totalBoxes,
+          totalRaisedKobo: fresh.totalRaisedKobo,
+          goalAmountKobo: fresh.tree.goal_amount_kobo,
+        }).stage;
         if (nextStage.index > prevStageIdxRef.current) {
           prevStageIdxRef.current = nextStage.index;
           setStageBurst(true);
@@ -178,9 +192,23 @@ export function PublicTreeView({
   }, [realtimeConnected, payload.tree.slug, refreshTree]);
 
   function handleDemoGiftConfirmed(simGift: PublicGift) {
-    const prevStage = getGrowthStage(payload.totalBoxes);
     const nextBoxes = payload.totalBoxes + (simGift.quantity || 1);
-    const nextStage = getGrowthStage(nextBoxes);
+    const nextRaised =
+      payload.totalRaisedKobo !== null
+        ? payload.totalRaisedKobo + (simGift.amount_kobo ?? 100000)
+        : null;
+    const prevStage = resolveTreeGrowth({
+      kind: payload.tree.kind,
+      totalBoxes: payload.totalBoxes,
+      totalRaisedKobo: payload.totalRaisedKobo,
+      goalAmountKobo: payload.tree.goal_amount_kobo,
+    }).stage;
+    const nextStage = resolveTreeGrowth({
+      kind: payload.tree.kind,
+      totalBoxes: nextBoxes,
+      totalRaisedKobo: nextRaised,
+      goalAmountKobo: payload.tree.goal_amount_kobo,
+    }).stage;
 
     setNewlyAddedIds((prev) => new Set(prev).add(simGift.id));
     setPayload((prev) => ({
@@ -272,8 +300,27 @@ export function PublicTreeView({
     totalBoxes,
     isOwner,
   } = payload;
-  const growthStage = getGrowthStage(totalBoxes);
-  const nextStage = getNextGrowthStage(totalBoxes);
+  const growth = resolveTreeGrowth({
+    kind: tree.kind,
+    totalBoxes,
+    totalRaisedKobo: payload.totalRaisedKobo,
+    goalAmountKobo: tree.goal_amount_kobo,
+  });
+  const growthStage = growth.stage;
+  const nextStage = growth.nextStage;
+  const deadlineStatus =
+    tree.kind === "fundraiser"
+      ? getFundraiserDeadlineStatus(tree.deadline_at)
+      : { hasDeadline: false, isEnded: false, daysLeft: 0, label: null };
+  const isContributionClosed =
+    !tree.is_active || Boolean(tree.deleted_at) || Boolean(tree.is_frozen) || deadlineStatus.isEnded;
+  const isSupportKind = tree.kind === "support";
+  const quickPicks = normalizeQuickPicks(tree.quick_picks, tree.max_boxes_per_gift);
+  const openContributionModal = (qty = 1, custom = false) => {
+    setModalInitialQty(qty);
+    setModalInitialCustom(custom);
+    setIsDropOpen(true);
+  };
   const createdDateStr = new Date(tree.created_at).toLocaleDateString("en-NG", {
     month: "short",
     day: "numeric",
@@ -316,14 +363,22 @@ export function PublicTreeView({
               )}
 
               <div className="p-4 sm:p-6">
-                {tree.avatar_url && (
-                  <div className={tree.cover_image_url ? "-mt-12 mb-3" : "mb-3"}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={tree.avatar_url}
-                      alt={ownerDisplayName}
-                      className="h-16 w-16 rounded-full border-[2px] border-[#111] bg-white object-cover shadow-[2px_2px_0_#111]"
-                    />
+                {(tree.avatar_url || isSupportKind) && (
+                  <div className={tree.cover_image_url ? (isSupportKind ? "-mt-14 mb-3" : "-mt-12 mb-3") : "mb-3"}>
+                    {tree.avatar_url ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={tree.avatar_url}
+                        alt={ownerDisplayName}
+                        className={`${
+                          isSupportKind ? "h-24 w-24" : "h-16 w-16"
+                        } rounded-full border-[2px] border-[#111] bg-white object-cover shadow-[2px_2px_0_#111]`}
+                      />
+                    ) : (
+                      <div className="flex h-24 w-24 items-center justify-center rounded-full border-[2px] border-[#111] bg-[#FFE27A] font-display text-3xl text-[#12372A] shadow-[2px_2px_0_#111]">
+                        {(ownerDisplayName || tree.title || "G").trim().charAt(0).toUpperCase()}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -361,6 +416,47 @@ export function PublicTreeView({
                     </button>
                   )}
                 </div>
+
+                {isSupportKind && tree.description && (
+                  <p className="mt-4 text-sm leading-relaxed text-[#111]/85">
+                    {tree.description}
+                  </p>
+                )}
+
+                {isSupportKind && !isContributionClosed && (
+                  <div className="mt-5 space-y-2.5 border-t border-[#111]/10 pt-4">
+                    <div className="text-xs font-bold uppercase tracking-wide text-[#111]/65">
+                      Support with {pluralize(2, tree.item_name || "Coffee").toLowerCase()}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {quickPicks.map((qty) => (
+                        <button
+                          key={qty}
+                          type="button"
+                          onClick={() => openContributionModal(qty, false)}
+                          className="nb-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-[14px] bg-[#FFF6E5] px-3.5 text-sm font-bold text-[#111] hover:bg-[#FFE27A]"
+                        >
+                          <ItemIcon icon={tree.item_icon || "coffee"} className="h-4 w-4 shrink-0" />
+                          <span>
+                            {qty} {pluralize(qty, tree.item_name || "Coffee")}
+                            {tree.is_amounts_public
+                              ? ` · ${formatNaira(qty * (tree.box_price_kobo || 100000))}`
+                              : ""}
+                          </span>
+                        </button>
+                      ))}
+                      {tree.allow_custom_amount && (
+                        <button
+                          type="button"
+                          onClick={() => openContributionModal(1, true)}
+                          className="nb-btn inline-flex min-h-[44px] items-center rounded-[14px] bg-[#FF6B35] px-4 text-sm font-bold text-[#111]"
+                        >
+                          Custom amount
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
 
@@ -380,40 +476,126 @@ export function PublicTreeView({
               </div>
             )}
 
-            {/* Realistic Layered Tree */}
-            <div>
-              <GiftTree
-                ref={treeRef}
-                title={tree.title}
-                theme={tree.theme}
-                kind={tree.kind}
-                mode={tree.mode}
-                totalBoxes={totalBoxes}
-                gifts={gifts}
-                onSelectGift={(g) => setSelectedGift(g)}
-                newlyAddedIds={newlyAddedIds}
-                shaking={shaking}
-                stageBurst={stageBurst}
-              />
-              <div className="mt-3 text-center">
-                <div className="text-sm font-bold">
-                  {growthStage.name} · {totalBoxes} {pluralize(totalBoxes, "box", "boxes")}
+            {/* Fundraiser Header (above the tree when show_goal_progress is enabled) */}
+            {tree.kind === "fundraiser" &&
+              tree.show_goal_progress &&
+              tree.goal_amount_kobo &&
+              tree.goal_amount_kobo > 0 && (
+                <section className="space-y-3 rounded-[16px] border-[2px] border-[#111] bg-white p-4 text-[#111] shadow-[3px_3px_0_#111] sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-baseline gap-2 tabular-nums">
+                      <span className="font-display text-2xl text-[#12372A]">
+                        {growth.goalReached ? "Goal reached" : `${growth.goalPercent}%`}
+                      </span>
+                      {!growth.goalReached && (
+                        <span className="text-xs font-bold uppercase tracking-wide text-[#111]/65">
+                          of goal
+                        </span>
+                      )}
+                    </div>
+                    {deadlineStatus.hasDeadline && deadlineStatus.label && (
+                      <span
+                        className={`rounded-full border-[1.5px] border-[#111] px-3 py-1 text-xs font-bold ${
+                          deadlineStatus.isEnded ? "bg-[#FFE27A]" : "bg-[#FFF6E5]"
+                        }`}
+                      >
+                        {deadlineStatus.label}
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    role="progressbar"
+                    aria-valuenow={growth.goalPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    className="h-4 w-full overflow-hidden rounded-full border-[2px] border-[#111] bg-[#FFF6E5]"
+                  >
+                    <div
+                      className="h-full rounded-full bg-[#7BD389] transition-[width] duration-300"
+                      style={{ width: `${growth.goalPercent}%` }}
+                    />
+                  </div>
+
+                  {tree.is_amounts_public && payload.totalRaisedKobo !== null && (
+                    <div className="flex items-baseline justify-between gap-2 text-xs font-bold text-[#111]/80 tabular-nums">
+                      <span>{formatNaira(payload.totalRaisedKobo)} raised</span>
+                      <span>Goal: {formatNaira(tree.goal_amount_kobo)}</span>
+                    </div>
+                  )}
+                </section>
+              )}
+
+            {/* Realistic Layered Tree (smaller Growth section for support kind) */}
+            <div
+              className={
+                isSupportKind
+                  ? "rounded-[16px] border-[2px] border-[#111] bg-white p-4 text-[#111] shadow-[3px_3px_0_#111] sm:p-5"
+                  : ""
+              }
+            >
+              {isSupportKind && (
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 className="font-display text-xl text-[#12372A]">Growth</h2>
+                  <span className="text-xs font-bold text-[#111]/70">
+                    {growthStage.name} ·{" "}
+                    {formatTreeCountLabel({
+                      count: totalBoxes,
+                      kind: "support",
+                      itemName: tree.item_name,
+                    })}
+                  </span>
                 </div>
-                <div className="mt-0.5 text-xs font-medium opacity-75">
-                  {nextStage
-                    ? `Next stage at ${nextStage.minBoxes} ${pluralize(
-                        nextStage.minBoxes,
-                        "box",
-                        "boxes"
-                      )}`
-                    : "Still growing"}
-                </div>
-                {gifts.length > 0 && Boolean(tree.show_public_wall) && (
-                  <p className="mt-1 text-xs font-medium opacity-70">
-                    {getTapOrnamentHint(tree.kind)}
-                  </p>
-                )}
+              )}
+              <div className={isSupportKind ? "mx-auto max-w-sm" : ""}>
+                <GiftTree
+                  ref={treeRef}
+                  title={tree.title}
+                  theme={tree.theme}
+                  kind={tree.kind}
+                  mode={tree.mode}
+                  totalBoxes={totalBoxes}
+                  totalRaisedKobo={payload.totalRaisedKobo}
+                  goalAmountKobo={tree.goal_amount_kobo}
+                  gifts={gifts}
+                  onSelectGift={(g) => setSelectedGift(g)}
+                  newlyAddedIds={newlyAddedIds}
+                  shaking={shaking}
+                  stageBurst={stageBurst}
+                />
               </div>
+              {!isSupportKind && (
+                <div className="mt-3 text-center">
+                  <div className="text-sm font-bold">
+                    {growthStage.name} ·{" "}
+                    {growth.isFundraiserGoalMode
+                      ? growth.goalReached
+                        ? "Goal reached"
+                        : `${growth.goalPercent}% of goal`
+                      : `${totalBoxes} ${pluralize(totalBoxes, "box", "boxes")}`}
+                  </div>
+                  <div className="mt-0.5 text-xs font-medium opacity-75">
+                    {growth.isFundraiserGoalMode
+                      ? growth.goalReached
+                        ? "Fully grown"
+                        : nextStage && growth.nextStageThresholdPercent !== null
+                          ? `Next stage at ${growth.nextStageThresholdPercent}% of goal`
+                          : "Still growing"
+                      : nextStage
+                        ? `Next stage at ${nextStage.minBoxes} ${pluralize(
+                            nextStage.minBoxes,
+                            "box",
+                            "boxes"
+                          )}`
+                        : "Still growing"}
+                  </div>
+                  {gifts.length > 0 && Boolean(tree.show_public_wall) && (
+                    <p className="mt-1 text-xs font-medium opacity-70">
+                      {getTapOrnamentHint(tree.kind)}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Public Wall of Supporters (off by default, approved messages only, no amounts) */}
@@ -434,54 +616,22 @@ export function PublicTreeView({
               )}
           </div>
 
-          {/* RIGHT COLUMN (Desktop ~42%, sticky top-24): Story, Goal, CTAs, Snapshot, Trust, Report */}
+          {/* RIGHT COLUMN (Desktop ~42%, sticky top-24): Story, CTAs, Snapshot, Trust, Report */}
           <aside className="min-w-0 space-y-5 lg:sticky lg:top-24">
-            {tree.description && (
+            {!isSupportKind && tree.description && (
               <section className="rounded-[16px] border-[2px] border-[#111] bg-white p-4 text-sm leading-relaxed text-[#111]/85 shadow-[3px_3px_0_#111]">
                 {tree.description}
               </section>
             )}
 
-            {tree.kind === "fundraiser" &&
-              tree.show_goal_progress &&
-              tree.goal_amount_kobo &&
-              payload.totalRaisedKobo !== null && (
-                <section className="space-y-2 rounded-[16px] border-[2px] border-[#111] bg-white p-4 text-[#111] shadow-[3px_3px_0_#111]">
-                  {(() => {
-                    const progress = computeGoalProgress({
-                      totalRaisedKobo: payload.totalRaisedKobo,
-                      goalAmountKobo: tree.goal_amount_kobo,
-                    });
-                    return (
-                      <>
-                        <div className="flex items-baseline justify-between gap-2 text-sm font-bold tabular-nums">
-                          <span>{formatNaira(payload.totalRaisedKobo)} raised</span>
-                          <span className="text-xs text-[#111]/70">
-                            Goal: {formatNaira(tree.goal_amount_kobo)} ({progress.percent}%)
-                          </span>
-                        </div>
-                        <div
-                          role="progressbar"
-                          aria-valuenow={progress.percent}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          className="h-3 w-full overflow-hidden rounded-full border border-[#111]/25 bg-[#FFF6E5]"
-                        >
-                          <div
-                            className="h-full rounded-full bg-[#7BD389]"
-                            style={{ width: `${progress.percent}%` }}
-                          />
-                        </div>
-                      </>
-                    );
-                  })()}
-                </section>
-              )}
-
             {/* Ended / Frozen Banner */}
             {!tree.is_active || Boolean(tree.deleted_at) ? (
               <div className="rounded-[16px] border-[2px] border-[#111] bg-[#FFE27A] p-4 text-center text-sm font-bold text-[#111] shadow-[3px_3px_0_#111]">
                 This tree has ended. New contributions are closed, and past notes remain visible.
+              </div>
+            ) : deadlineStatus.isEnded ? (
+              <div className="rounded-[16px] border-[2px] border-[#111] bg-[#FFE27A] p-4 text-center text-sm font-bold text-[#111] shadow-[3px_3px_0_#111]">
+                This fundraiser has ended.
               </div>
             ) : tree.is_frozen ? (
               <div className="rounded-[16px] border-[2px] border-[#111] bg-[#FF6B35]/20 p-4 text-center text-sm font-bold text-[#111] shadow-[3px_3px_0_#111]">
@@ -492,7 +642,9 @@ export function PublicTreeView({
             {/* Share + Primary CTA */}
             <div
               className={`grid gap-3 ${
-                !tree.is_active || Boolean(tree.deleted_at) ? "grid-cols-1" : "grid-cols-2"
+                !tree.is_active || Boolean(tree.deleted_at) || deadlineStatus.isEnded
+                  ? "grid-cols-1"
+                  : "grid-cols-2"
               }`}
             >
               <button
@@ -502,11 +654,11 @@ export function PublicTreeView({
               >
                 {copiedShare ? "Link Copied!" : "Share"}
               </button>
-              {tree.is_active && !tree.deleted_at && (
+              {tree.is_active && !tree.deleted_at && !deadlineStatus.isEnded && (
                 <button
                   type="button"
                   disabled={Boolean(tree.is_frozen)}
-                  onClick={() => setIsDropOpen(true)}
+                  onClick={() => openContributionModal(1, false)}
                   className="nb-btn flex min-h-[52px] items-center justify-center whitespace-nowrap rounded-[16px] px-4 text-base font-bold text-[#111] disabled:opacity-50"
                   style={{ backgroundColor: "var(--theme-accent)" }}
                 >
@@ -594,6 +746,7 @@ export function PublicTreeView({
 
       <WishModal gift={selectedGift} onClose={() => setSelectedGift(null)} />
       <DropGiftModal
+        key={`${modalInitialQty}-${modalInitialCustom}`}
         isOpen={isDropOpen}
         onClose={() => setIsDropOpen(false)}
         treeSlug={tree.slug}
@@ -611,6 +764,9 @@ export function PublicTreeView({
         ctaLabel={tree.cta_label}
         thankYouMessage={tree.thank_you_message}
         tiers={tiers}
+        initialQuantity={modalInitialQty}
+        initialUseCustomAmount={modalInitialCustom}
+        isFundraiserEnded={deadlineStatus.isEnded}
         onDemoGiftConfirmed={handleDemoGiftConfirmed}
       />
       <ReportTreeModal

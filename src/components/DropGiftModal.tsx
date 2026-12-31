@@ -34,6 +34,9 @@ interface DropGiftModalProps {
   thankYouMessage?: string | null;
   tiers: GiftTier[];
   loadingConfig?: boolean;
+  initialQuantity?: number;
+  initialUseCustomAmount?: boolean;
+  isFundraiserEnded?: boolean;
   onDemoGiftConfirmed?: (gift: PublicGift) => void;
 }
 
@@ -56,14 +59,21 @@ export function DropGiftModal({
   thankYouMessage,
   tiers,
   loadingConfig = false,
+  initialQuantity = 1,
+  initialUseCustomAmount = false,
+  isFundraiserEnded = false,
   onDemoGiftConfirmed,
 }: DropGiftModalProps) {
   const router = useRouter();
   const tiersEnabled = process.env.NEXT_PUBLIC_TIERS_MODE_ENABLED === "true";
   const effectiveMode: TreeMode = tiersEnabled && mode === "tiers" ? "tiers" : "boxes";
   const [selectedTierId, setSelectedTierId] = useState<string>(tiers[0]?.id ?? "");
-  const [quantity, setQuantity] = useState<number>(1);
-  const [useCustomAmount, setUseCustomAmount] = useState(false);
+  const [quantity, setQuantity] = useState<number>(
+    Math.max(1, Math.min(maxBoxesPerGift, initialQuantity))
+  );
+  const [useCustomAmount, setUseCustomAmount] = useState(
+    Boolean(initialUseCustomAmount && allowCustomAmount)
+  );
   const [customNaira, setCustomNaira] = useState<string>("2000");
   const [giverName, setGiverName] = useState("");
   const [email, setEmail] = useState("");
@@ -361,7 +371,20 @@ export function DropGiftModal({
               </button>
             </div>
 
-            {loadingConfig ? (
+            {isFundraiserEnded && !successGift && !vaState ? (
+              <div className="px-6 py-8 text-center sm:px-7">
+                <div className="rounded-[16px] border-[2px] border-[#111] bg-[#FFE27A] p-5 text-sm font-bold text-[#111]">
+                  This fundraiser has ended.
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="nb-btn mt-4 min-h-[48px] w-full bg-white px-5 text-sm font-bold text-[#111]"
+                >
+                  Close
+                </button>
+              </div>
+            ) : loadingConfig ? (
               <div className="flex min-h-0 flex-1 flex-col">
                 <div className="scroll-neat min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5 sm:px-7">
                   <DropGiftModalSkeleton />

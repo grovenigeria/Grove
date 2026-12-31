@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import sharp from "sharp";
 import { getPublicTreePayload } from "@/lib/tree-service";
 import { DEMO_TREE_PAYLOAD } from "@/lib/demo-data";
 import {
@@ -102,9 +103,25 @@ export async function GET(
     );
   }
 
-  return renderTreeShareCard({
+  const imgRes = await renderTreeShareCard({
     payload,
     format,
     topGifterHandle,
   });
+
+  const wRaw = req.nextUrl.searchParams.get("w");
+  const allowedWidth = wRaw === "360" ? 360 : wRaw === "720" ? 720 : null;
+  if (allowedWidth !== null) {
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    const resized = await sharp(buf)
+      .resize(allowedWidth)
+      .png({ quality: 80 })
+      .toBuffer();
+    const headers = new Headers(imgRes.headers);
+    headers.set("Content-Type", "image/png");
+    headers.set("Content-Length", String(resized.byteLength));
+    return new Response(new Uint8Array(resized), { status: 200, headers });
+  }
+
+  return imgRes;
 }

@@ -201,7 +201,7 @@ export async function POST(req: NextRequest) {
   const { data: tree } = await admin
     .from("trees")
     .select(
-      "id, slug, title, is_active, is_frozen, deleted_at, mode, box_price_kobo, max_boxes_per_gift, allow_custom_amount, ask_contributor_name"
+      "id, slug, title, kind, deadline_at, is_active, is_frozen, deleted_at, mode, box_price_kobo, max_boxes_per_gift, allow_custom_amount, ask_contributor_name"
     )
     .eq("id", treeId)
     .maybeSingle();
@@ -212,6 +212,17 @@ export async function POST(req: NextRequest) {
   if (tree.is_frozen) {
     return NextResponse.json(
       { error: "This tree is temporarily paused and cannot accept gifts right now." },
+      { status: 403 }
+    );
+  }
+  if (
+    tree.kind === "fundraiser" &&
+    tree.deadline_at &&
+    Number.isFinite(Date.parse(tree.deadline_at)) &&
+    Date.now() >= Date.parse(tree.deadline_at)
+  ) {
+    return NextResponse.json(
+      { error: "This fundraiser has ended." },
       { status: 403 }
     );
   }

@@ -28,7 +28,7 @@ import { toastApiError } from "@/components/ui/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getPublicBaseUrl } from "@/lib/public-url";
 import { formatNaira } from "@/lib/security";
-import { GROWTH_STAGES, getGrowthStage, getNextGrowthStage } from "@/lib/growth";
+import { GROWTH_STAGES, resolveTreeGrowth } from "@/lib/growth";
 import { formatTreeCountLabel, pluralize } from "@/lib/tree-config";
 import type { ItemIconId, TreeKind } from "@/lib/types";
 
@@ -42,6 +42,7 @@ interface DashboardTree {
   kind?: TreeKind;
   itemName?: string;
   itemIcon?: ItemIconId;
+  goalAmountKobo?: number | null;
   totalBoxes: number;
   giftCount: number;
   totalRaisedKobo: number;
@@ -152,10 +153,16 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
       .catch(() => setQrDataUrl(null));
   }, [treeState.slug]);
 
-  const stage = getGrowthStage(treeState.totalBoxes);
-  const nextStage = getNextGrowthStage(treeState.totalBoxes);
-  const sharePath = `grove.ng/${treeState.slug}`;
   const treeKind: TreeKind = treeState.kind ?? "gift";
+  const growth = resolveTreeGrowth({
+    kind: treeKind,
+    totalBoxes: treeState.totalBoxes,
+    totalRaisedKobo: treeState.totalRaisedKobo,
+    goalAmountKobo: treeState.goalAmountKobo,
+  });
+  const stage = growth.stage;
+  const nextStage = growth.nextStage;
+  const sharePath = `grove.ng/${treeState.slug}`;
   const itemName = treeState.itemName?.trim() || "Gift box";
   const kindLabel =
     treeKind === "support" ? "Support" : treeKind === "fundraiser" ? "Fundraiser" : "Gift";
@@ -172,22 +179,8 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
   });
   const weekRaisedKobo = treeState.weekRaisedKobo ?? 0;
 
-  const progressPct = nextStage
-    ? Math.min(
-        100,
-        Math.max(
-          4,
-          Math.round(
-            ((treeState.totalBoxes - stage.minBoxes) /
-              Math.max(1, nextStage.minBoxes - stage.minBoxes)) *
-              100
-          )
-        )
-      )
-    : 100;
-  const boxesToNext = nextStage
-    ? Math.max(0, nextStage.minBoxes - treeState.totalBoxes)
-    : 0;
+  const progressPct = growth.progressPct;
+  const boxesToNext = growth.remainingBoxesToNext;
 
   const urlTab = searchParams.get("tab");
 
@@ -501,13 +494,19 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
                     {stage.name}
                   </h2>
                   <p className="mt-1 text-sm font-medium text-[#111]/75">
-                    {nextStage
-                      ? `${boxesToNext.toLocaleString()} more ${
-                          boxesToNext === 1
-                            ? pluralize(1, itemName).toLowerCase()
-                            : itemWordPlural
-                        } to reach ${nextStage.name}`
-                      : "Fully grown — still growing with every contribution"}
+                    {growth.isFundraiserGoalMode
+                      ? growth.goalReached
+                        ? "Goal reached — 100% funded"
+                        : nextStage
+                          ? `${growth.goalPercent}% of goal · ${growth.remainingPercentToNext}% more to reach ${nextStage.name}`
+                          : `${growth.goalPercent}% of goal`
+                      : nextStage
+                        ? `${boxesToNext.toLocaleString()} more ${
+                            boxesToNext === 1
+                              ? pluralize(1, itemName).toLowerCase()
+                              : itemWordPlural
+                          } to reach ${nextStage.name}`
+                        : "Fully grown — still growing with every contribution"}
                   </p>
                 </div>
 
@@ -528,7 +527,9 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
                   </div>
                   <div className="flex items-center justify-between px-0.5" aria-hidden="true">
                     {GROWTH_STAGES.map((s) => {
-                      const reached = treeState.totalBoxes >= s.minBoxes;
+                      const reached = growth.isFundraiserGoalMode
+                        ? stage.stageNumber >= s.stageNumber
+                        : treeState.totalBoxes >= s.minBoxes;
                       return (
                         <span
                           key={s.stageNumber}
@@ -822,7 +823,11 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
                 aspectClass: "aspect-square h-44 mx-auto",
               },
             ].map((card) => {
-              const cardSrc = `/api/trees/${treeState.slug}/share?format=${card.format}`;
+              const cacheBust = encodeURIComponent(
+                `${treeState.title}-${treeState.totalBoxes}-${treeKind}-${stage.stageNumber}`
+              );
+              const thumbSrc = `/api/trees/${treeState.slug}/share?format=${card.format}&w=360&v=${cacheBust}`;
+              const downloadSrc = `/api/trees/${treeState.slug}/share?format=${card.format}&v=${cacheBust}`;
               const isLoaded = Boolean(loadedShareThumbs[card.format]);
               return (
                 <div
@@ -838,7 +843,7 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
                       )}
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={cardSrc}
+                        src={thumbSrc}
                         alt={card.label}
                         loading="lazy"
                         onLoad={() =>
@@ -856,7 +861,7 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
                       {card.label}
                     </div>
                     <a
-                      href={cardSrc}
+                      href={downloadSrc}
                       download={`${treeState.slug}-${card.format}.png`}
                       className={`${BTN_SECONDARY} w-full px-3 text-xs`}
                     >
