@@ -11,13 +11,11 @@ import type { PublicGift, PublicTreePayload } from "@/lib/types";
 
 function buildSimulatedDemoPayload(
   base: PublicTreePayload,
-  boxCount: number,
-  includeWishes: boolean
+  boxCount: number
 ): PublicTreePayload {
   if (boxCount <= 0) {
     return {
       ...base,
-      tree: { ...base.tree, include_wishes_on_share: includeWishes },
       gifts: [],
       giftCount: 0,
       totalBoxes: 0,
@@ -52,7 +50,6 @@ function buildSimulatedDemoPayload(
 
   return {
     ...base,
-    tree: { ...base.tree, include_wishes_on_share: includeWishes },
     gifts,
     giftCount: gifts.length,
     totalBoxes: boxCount,
@@ -74,7 +71,6 @@ export async function GET(
     process.env.MOCK_PAYMENTS === "true";
   const simBoxesRaw = allowSim ? req.nextUrl.searchParams.get("simBoxes") : null;
   const simBanned = allowSim && req.nextUrl.searchParams.get("simBanned") === "1";
-  const simWishes = allowSim && req.nextUrl.searchParams.get("simWishes") === "1";
 
   if (simBanned) {
     return renderGenericGroveShareCard(format);
@@ -82,10 +78,7 @@ export async function GET(
 
   let payload =
     slug.toLowerCase() === "demo"
-      ? {
-          ...DEMO_TREE_PAYLOAD,
-          tree: { ...DEMO_TREE_PAYLOAD.tree, include_wishes_on_share: true },
-        }
+      ? DEMO_TREE_PAYLOAD
       : await getPublicTreePayload(slug);
 
   if (!payload || !payload.tree.is_active || payload.tree.is_frozen) {
@@ -96,11 +89,7 @@ export async function GET(
 
   if (simBoxesRaw !== null) {
     const parsedBoxes = Math.max(0, Number(simBoxesRaw) || 0);
-    payload = buildSimulatedDemoPayload(
-      payload,
-      parsedBoxes,
-      simWishes || Boolean(payload.tree.include_wishes_on_share)
-    );
+    payload = buildSimulatedDemoPayload(payload, parsedBoxes);
   }
 
   const imgRes = await renderTreeShareCard({

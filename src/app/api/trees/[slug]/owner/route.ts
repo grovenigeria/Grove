@@ -39,7 +39,6 @@ const patchTreeSchema = z
     cover_image_url: z.string().url().max(500).nullable().optional(),
     avatar_url: z.string().url().max(500).nullable().optional(),
     is_amounts_public: z.boolean().optional(),
-    include_wishes_on_share: z.boolean().optional(),
     show_on_leaderboard: z.boolean().optional(),
     is_active: z.boolean().optional(),
     goal_amount_kobo: z.number().int().min(100000).nullable().optional(),
@@ -332,9 +331,6 @@ export async function PATCH(
   if (typeof data.is_amounts_public === "boolean") {
     updateFields.is_amounts_public = data.is_amounts_public;
   }
-  if (typeof data.include_wishes_on_share === "boolean") {
-    updateFields.include_wishes_on_share = data.include_wishes_on_share;
-  }
   if (typeof data.show_on_leaderboard === "boolean") {
     updateFields.show_on_leaderboard = data.show_on_leaderboard;
   }
@@ -351,8 +347,30 @@ export async function PATCH(
     );
   }
 
+  let updatedTree = tree;
   if (Object.keys(updateFields).length > 0) {
-    await admin.from("trees").update(updateFields).eq("id", tree.id);
+    const { data: savedTree, error: updateErr } = await admin
+      .from("trees")
+      .update(updateFields)
+      .eq("id", tree.id)
+      .select("*")
+      .single();
+    if (updateErr || !savedTree) {
+      logAuditEvent({
+        actorId: user.id,
+        actorEmail: user.email ?? null,
+        actorRole: "owner",
+        action: "tree_update_failed",
+        targetType: "tree",
+        targetId: tree.id,
+        metadata: { code: updateErr?.code, message: updateErr?.message },
+      }).catch(() => {});
+      return NextResponse.json(
+        { error: updateErr?.message || "Could not save tree settings." },
+        { status: 400 }
+      );
+    }
+    updatedTree = savedTree;
   }
 
   await logAuditEvent({
@@ -369,7 +387,7 @@ export async function PATCH(
   revalidatePath(`/${slug}/opengraph-image`);
   revalidatePath(`/api/trees/${slug}/share`);
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, tree: updatedTree });
 }
 
 export async function DELETE(

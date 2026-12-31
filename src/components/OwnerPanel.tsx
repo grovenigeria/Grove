@@ -116,6 +116,7 @@ export function OwnerPanel({
   const [editCtaLabel, setEditCtaLabel] = useState("");
   const [editThankYou, setEditThankYou] = useState("");
   const [editAskName, setEditAskName] = useState<ContributorNamePolicy>("optional");
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved">("idle");
   const settingsInitializedRef = useRef(false);
   const dirtySettingsRef = useRef(false);
@@ -749,7 +750,6 @@ export function OwnerPanel({
   async function toggleTreeBooleanField(
     field:
       | "is_amounts_public"
-      | "include_wishes_on_share"
       | "show_on_leaderboard"
       | "show_public_wall"
       | "show_goal_progress",
@@ -759,19 +759,30 @@ export function OwnerPanel({
   ) {
     if (!data) return;
     const prevValue = data.tree[field];
+    setSettingsError(null);
     setData((prev) =>
       prev ? { ...prev, tree: { ...prev.tree, [field]: next } } : prev
     );
+    let errMsg = "Could not update setting. Please try again.";
     try {
       const res = await fetch(`/api/trees/${slug}/owner`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ [field]: next }),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
+        if (json.tree) {
+          setData((prev) =>
+            prev ? { ...prev, tree: { ...prev.tree, ...json.tree } } : prev
+          );
+        }
         showToast(next ? onMsg : offMsg, "info");
         onVisibilityChanged();
         return;
+      }
+      if (typeof json.error === "string" && json.error.trim()) {
+        errMsg = json.error;
       }
     } catch {
       // fall through to rollback
@@ -779,7 +790,8 @@ export function OwnerPanel({
     setData((prev) =>
       prev ? { ...prev, tree: { ...prev.tree, [field]: prevValue } } : prev
     );
-    showToast("Could not update setting. Please try again.", "error");
+    setSettingsError(errMsg);
+    showToast(errMsg, "error");
   }
 
   function handleToggleAmountsPublic() {
@@ -787,18 +799,8 @@ export function OwnerPanel({
     void toggleTreeBooleanField(
       "is_amounts_public",
       !data.tree.is_amounts_public,
-      "Gift amounts are now public.",
-      "Gift amounts are now private."
-    );
-  }
-
-  function handleToggleIncludeWishesOnShare() {
-    if (!data) return;
-    void toggleTreeBooleanField(
-      "include_wishes_on_share",
-      !Boolean(data.tree.include_wishes_on_share),
-      "Public wishes will appear on share cards.",
-      "Wishes hidden from share cards."
+      "Amounts are now public.",
+      "Amounts are now private."
     );
   }
 
@@ -839,15 +841,15 @@ export function OwnerPanel({
 
   const persistTreeDetails = useCallback(
     async (options?: { autosave?: boolean }) => {
+      setSettingsError(null);
       if (
         (editKind === "support" || editKind === "fundraiser") &&
         editDescription.trim().length < 40
       ) {
+        const msg = "Support and fundraiser pages require a description of at least 40 characters.";
+        setSettingsError(msg);
         if (!options?.autosave) {
-          showToastRef.current(
-            "Support and fundraiser pages require a description of at least 40 characters.",
-            "error"
-          );
+          showToastRef.current(msg, "error");
         }
         return;
       }
@@ -896,49 +898,49 @@ export function OwnerPanel({
         const json = await tRes.json().catch(() => ({}));
         if (tRes.ok) {
           dirtySettingsRef.current = false;
-          setData((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  tree: {
-                    ...prev.tree,
-                    title: editTitle,
-                    kind: editKind,
-                    description: editDescription.trim() || null,
-                    item_name: editItemName.trim() || "Gift box",
-                    item_icon: editItemIcon,
-                    box_price_kobo: boxPriceKobo,
-                    quick_picks: quickPicks,
-                    allow_custom_amount: editAllowCustomAmount,
-                    goal_amount_kobo: parsedGoalKobo,
-                    deadline_at: deadlineIso,
-                    cta_label: editCtaLabel.trim() || null,
-                    thank_you_message: editThankYou.trim() || null,
-                    ask_contributor_name: editAskName,
-                  },
-                }
-              : prev
-          );
-          if (options?.autosave) {
-            setAutosaveStatus("saved");
-          } else {
-            setAutosaveStatus("saved");
+          const serverTree = json.tree;
+          if (serverTree) {
+            setData((prev) =>
+              prev ? { ...prev, tree: { ...prev.tree, ...serverTree } } : prev
+            );
+            setEditTitle(serverTree.title ?? editTitle);
+            setEditKind((serverTree.kind ?? editKind) as TreeKind);
+            setEditDescription(serverTree.description ?? "");
+            setEditItemName(serverTree.item_name ?? "Gift box");
+            setEditItemIcon((serverTree.item_icon ?? "gift") as ItemIconId);
+            setEditUnitPriceNaira(
+              Math.round(Number(serverTree.box_price_kobo || boxPriceKobo) / 100)
+            );
+            setEditQuickPicksText((serverTree.quick_picks ?? quickPicks).join(", "));
+            setEditAllowCustomAmount(Boolean(serverTree.allow_custom_amount));
+            setEditGoalNaira(
+              serverTree.goal_amount_kobo
+                ? String(Math.round(serverTree.goal_amount_kobo / 100))
+                : ""
+            );
+            setEditDeadlineDate(
+              serverTree.deadline_at ? String(serverTree.deadline_at).slice(0, 10) : ""
+            );
+            setEditCtaLabel(serverTree.cta_label ?? "");
+            setEditThankYou(serverTree.thank_you_message ?? "");
+            setEditAskName((serverTree.ask_contributor_name ?? "optional") as ContributorNamePolicy);
+          }
+          setAutosaveStatus("saved");
+          if (!options?.autosave) {
             showToastRef.current("Page settings updated.", "success");
           }
           onVisibilityChangedRef.current();
         } else {
-          if (options?.autosave) {
-            setAutosaveStatus("idle");
-          } else {
-            showToastRef.current(json.error || "Could not save settings.", "error");
-          }
+          const errMsg = json.error || "Could not save settings.";
+          setSettingsError(errMsg);
+          setAutosaveStatus("idle");
+          showToastRef.current(errMsg, "error");
         }
       } catch {
-        if (options?.autosave) {
-          setAutosaveStatus("idle");
-        } else {
-          showToastRef.current("Could not save settings.", "error");
-        }
+        const errMsg = "Could not save settings.";
+        setSettingsError(errMsg);
+        setAutosaveStatus("idle");
+        showToastRef.current(errMsg, "error");
       } finally {
         if (!options?.autosave) {
           setSavingSettings(false);
@@ -1690,10 +1692,21 @@ export function OwnerPanel({
               )}
             </div>
 
+            {settingsError && (
+              <div
+                role="alert"
+                className="rounded-[12px] border-[1.5px] border-[#DC2626] bg-[#FEF2F2] px-4 py-3 text-xs font-bold text-[#991B1B]"
+              >
+                {settingsError}
+              </div>
+            )}
+
             <div className="divide-y divide-[#111]/10">
               <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 py-3">
                 <span className="text-sm font-bold text-[#111]">
-                  Show gift amounts publicly on ornaments
+                  {editKind === "gift"
+                    ? "Show gift amounts publicly on ornaments"
+                    : "Show amounts publicly"}
                 </span>
                 <input
                   type="checkbox"
@@ -1704,25 +1717,14 @@ export function OwnerPanel({
               </label>
 
               <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 py-3">
-                <span className="text-sm font-bold text-[#111]">
-                  Include wishes on share cards
-                </span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(tree.include_wishes_on_share)}
-                  onChange={handleToggleIncludeWishesOnShare}
-                  className="h-5 w-5 shrink-0 accent-[#12372A]"
-                />
-              </label>
-
-              <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 py-3">
                 <span>
                   <span className="block text-sm font-bold text-[#111]">
                     Show my tree on the public Top Trees board
                   </span>
                   <span className="block text-xs text-[#111]/65">
-                    Displays your tree title and box count on the Top Trees board (never
-                    amounts).
+                    Displays your tree title and{" "}
+                    {(editItemName.trim() || "Gift box").toLowerCase()} count on the Top
+                    Trees board (never amounts).
                   </span>
                 </span>
                 <input

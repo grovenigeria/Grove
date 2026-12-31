@@ -149,7 +149,6 @@ function makePayload(
     is_frozen: false,
     deleted_at: null,
     is_amounts_public: false,
-    include_wishes_on_share: false,
     show_on_leaderboard: true,
     goal_amount_kobo: null,
     max_boxes_per_gift: 200,

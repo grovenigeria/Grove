@@ -17,10 +17,7 @@ export default async function TreeOgImage({
   const { slug } = await params;
   const payload =
     slug.toLowerCase() === "demo"
-      ? {
-          ...DEMO_TREE_PAYLOAD,
-          tree: { ...DEMO_TREE_PAYLOAD.tree, include_wishes_on_share: true },
-        }
+      ? DEMO_TREE_PAYLOAD
       : await getPublicTreePayload(slug);
 
   if (!payload || !payload.tree.is_active || payload.tree.is_frozen) {
