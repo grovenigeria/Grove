@@ -7,7 +7,7 @@ Set every variable from `.env.example` in Vercel (Production):
 - `ALLOW_MOCK_IN_PROD=false`
 - `SECURITY_SOFT_MODE=false` (**Turn off `SECURITY_SOFT_MODE` before real traffic** so missing Turnstile or Upstash keys fail closed)
 - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
-- `PAYSTACK_SECRET_KEY`, `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY`, `PAYSTACK_WEBHOOK_IPS`
+- `PAYMENT_PROVIDER=velvpay`, `VELVPAY_PUBLIC_KEY`, `VELVPAY_SECRET_KEY`, `VELVPAY_WEBHOOK_SECRET`
 - `ADMIN_EMAILS`, `CRON_SECRET`
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`
 - `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`
@@ -21,10 +21,9 @@ Set every variable from `.env.example` in Vercel (Production):
 - Configure Auth Redirect URLs: `https://grove.gifts/auth/callback`.
 - Enable **Point-in-Time Recovery (PITR)** / daily backups.
 
-## 3. Paystack
-- Set Webhook URL to `https://grove.gifts/api/webhooks/paystack`.
+## 3. VelvPay
+- Set Webhook URL to `https://www.grove.ng/api/webhooks/velvpay`.
 - Test full flow in Test Mode first, then swap to Live keys.
-- Add Paystack's official webhook IPs to `PAYSTACK_WEBHOOK_IPS`.
 
 ## 4. Cloudflare Turnstile, Upstash, Resend, Monitoring
 - Create a Turnstile widget for `grove.gifts` and set site + secret keys.

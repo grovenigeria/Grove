@@ -2,7 +2,7 @@
 
 | Feature / Area | Status | Files | Notes |
 | --- | --- | --- | --- |
-| **P0: Payment Integrity** | Done | `src/app/api/gifts/init/route.ts`, `src/app/api/webhooks/paystack/route.ts`, `src/app/api/gifts/verify/route.ts`, `supabase/migrations/0003_hardening_and_boxes.sql` | Server-only integer kobo pricing, NGN-only, raw HMAC SHA512 timing-safe webhook, Paystack double-verify, atomic slot + double-entry ledger RPC, 24h pending expiry. |
+| **P0: Payment Integrity** | Done | `src/app/api/gifts/init/route.ts`, `src/app/api/webhooks/velvpay/route.ts`, `src/app/api/gifts/verify/route.ts`, `supabase/migrations/0003_hardening_and_boxes.sql` | Server-only integer kobo pricing, NGN-only, bearer-token timing-safe webhook, VelvPay double-verify, atomic slot + double-entry ledger RPC, 24h pending expiry. |
 | **P0: Cron Reconciliation** | Done | `src/app/api/cron/reconcile/route.ts`, `vercel.json` | `CRON_SECRET` constant-time auth, expires >24h pending gifts, verifies >10m pending gifts, logs mismatches to `reconciliation_issues`, aggregates `presence_minute_buckets`. |
 | **P0: Fraud & Abuse Controls** | Done | `src/lib/blocklist.ts`, `src/lib/rate-limit.ts`, `src/app/api/reports/route.ts` | Configurable gift/box limits, card-testing tracking (5 fails -> Turnstile+slowdown, 10 -> 1h block), reserved/impersonation blocklist, URL/scam stripping, tree report endpoint. |
 | **P0: Payout Security** | Done | `src/app/api/payouts/settings/route.ts`, `src/app/api/payouts/request/route.ts`, `src/app/api/payouts/resolve/route.ts` | 10-minute recent sign-in re-auth for bank changes, 48h cooldown, old-email notice, daily cap, new-account hold, ledger-computed atomic payout RPC. |
@@ -15,7 +15,7 @@
 
 ## Needs keys
 - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (required for live DB & auth; mocked/degraded cleanly locally)
-- `PAYSTACK_SECRET_KEY`, `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY` (live checkout/webhook verification; `MOCK_PAYMENTS=true` works without them)
+- `VELVPAY_PUBLIC_KEY`, `VELVPAY_SECRET_KEY`, `VELVPAY_WEBHOOK_SECRET` (live checkout/webhook verification; `MOCK_PAYMENTS=true` works without them)
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (distributed rate limiting; in-memory fallback active locally)
 - `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` (Turnstile bot protection; bypassed in dev when unset)
 - `RESEND_API_KEY`, `EMAIL_FROM` (live transactional emails; structured console log fallback active)

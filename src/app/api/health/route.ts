@@ -7,8 +7,9 @@ const TRACKED_ENV_NAMES = [
   "NEXT_PUBLIC_SUPABASE_URL",
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",
   "SUPABASE_SERVICE_ROLE_KEY",
-  "PAYSTACK_SECRET_KEY",
-  "NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY",
+  "VELVPAY_PUBLIC_KEY",
+  "VELVPAY_SECRET_KEY",
+  "VELVPAY_WEBHOOK_SECRET",
   "CRON_SECRET",
   "UPSTASH_REDIS_REST_URL",
   "UPSTASH_REDIS_REST_TOKEN",
@@ -36,21 +37,22 @@ export async function GET(req: NextRequest) {
     checks.database = { ok: false, latencyMs: Date.now() - dbStart };
   }
 
-  // Paystack reachability (skip network call if mock payments is on)
+  // VelvPay reachability (skip network call if mock payments is on)
   if (isMockPaymentsEnabled()) {
-    checks.paystack = { ok: true, latencyMs: 0 };
+    checks.velvpay = { ok: true, latencyMs: 0 };
   } else {
-    const psStart = Date.now();
+    const vpStart = Date.now();
     try {
-      const res = await fetch("https://api.paystack.co/bank?perPage=1", {
-        headers: {
-          Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY ?? ""}`,
-        },
+      const base = (
+        process.env.VELVPAY_API_BASE_URL ||
+        "https://api.velvpay.com/api/v1/service"
+      ).replace(/\/$/, "");
+      const res = await fetch(`${base}/general/bank-list`, {
         signal: AbortSignal.timeout(3000),
       });
-      checks.paystack = { ok: res.ok, latencyMs: Date.now() - psStart };
+      checks.velvpay = { ok: res.ok, latencyMs: Date.now() - vpStart };
     } catch {
-      checks.paystack = { ok: false, latencyMs: Date.now() - psStart };
+      checks.velvpay = { ok: false, latencyMs: Date.now() - vpStart };
     }
   }
 

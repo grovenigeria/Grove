@@ -1,6 +1,6 @@
 # Grove — Send a gift they can see.
 
-Grove is a link-based digital gifting web app built with **Next.js (App Router, TypeScript)**, **Tailwind CSS**, **Framer Motion**, **Supabase (Postgres + Auth + Realtime)**, and **Paystack**.
+Grove is a link-based contribution and gifting web app built with **Next.js (App Router, TypeScript)**, **Tailwind CSS**, **Framer Motion**, **Supabase (Postgres + Auth + Realtime)**, and **VelvPay**.
 
 ## Setup Steps
 
@@ -47,9 +47,9 @@ cp .env.example .env.local
 Fill in:
 - `NEXT_PUBLIC_APP_URL`: `http://localhost:3000` locally, or `https://your-domain.com` in production
 - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
-- `PAYSTACK_SECRET_KEY`, `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY` (can stay blank while `MOCK_PAYMENTS=true`)
+- `PAYMENT_PROVIDER`, `VELVPAY_PUBLIC_KEY`, `VELVPAY_SECRET_KEY`, `VELVPAY_WEBHOOK_SECRET` (can stay blank while `MOCK_PAYMENTS=true`)
 - `PLATFORM_FEE_PERCENT`: `4`
-- `MOCK_PAYMENTS`: `true` for local testing without Paystack keys, `false` for live/test Paystack
+- `MOCK_PAYMENTS`: `true` for local testing without VelvPay keys, `false` for live/test VelvPay
 - `ADMIN_EMAILS`: comma-separated admin emails allowed to open `/admin`
 
 ### 4. Run Locally
@@ -64,12 +64,12 @@ Or run the production build locally:
 npm run build && npm run start
 ```
 
-### 5. Deploy to Vercel & Configure Paystack Webhook
+### 5. Deploy to Vercel & Configure VelvPay Webhook
 
 1. Push the repository to GitHub and import it into **Vercel**.
 2. Add all environment variables from `.env.example` in Vercel Project Settings.
-3. Set `MOCK_PAYMENTS=false` when you are ready for Paystack.
-4. In **Paystack Dashboard → Settings → API Keys & Webhooks**, set your Webhook URL to:
+3. Set `PAYMENT_PROVIDER=velvpay` and `MOCK_PAYMENTS=false` when you are ready for VelvPay.
+4. In **VelvPay Dashboard → Webhooks**, set your Webhook URL to:
    ```
-   https://your-domain.com/api/webhooks/paystack
+   https://your-domain.com/api/webhooks/velvpay
    ```

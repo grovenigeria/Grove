@@ -15,7 +15,7 @@ All tables in `public` have RLS enabled with **default-deny**:
 | Threat | Mitigation |
 | --- | --- |
 | **Client-tampered gift amount or fee** | Server ignores client prices; computes `amount_kobo = quantity * unit_amount_kobo` from DB `box_price_kobo` or `gift_tiers`, enforces `NGN` + `MIN_GIFT_KOBO..MAX_GIFT_KOBO`. |
-| **Webhook spoofing** | Reads raw body, verifies `x-paystack-signature` with HMAC SHA512 `timingSafeEqual`, optionally allowlists `PAYSTACK_WEBHOOK_IPS`, double-checks `/transaction/verify/:ref`. |
+| **Webhook spoofing** | Verifies VelvPay `Authorization: Bearer <VELVPAY_WEBHOOK_SECRET>` with `timingSafeEqual`, rejects unsigned/invalid requests with 401, and re-verifies against VelvPay's API. |
 | **Webhook replay / race condition** | `payment_ref` is `UNIQUE`; `confirm_gift_and_assign_slot` locks the tree row (`FOR UPDATE`), checks `status = 'pending'`, and assigns `slot_index` atomically. |
 | **Card testing** | Tracks failed attempts per hashed IP+UA (`recordPaymentFailure`); 5 failures in 30m triggers Turnstile + response slowdown; 10 blocks for 1h. |
 | **Fake / impersonation trees** | `isBlockedSlugOrTitle` blocks reserved brand & celebrity/authority terms; gift page shows owner display name + creation date; `"Report this tree"` feeds `/admin/risk`. |

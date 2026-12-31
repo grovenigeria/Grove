@@ -181,12 +181,13 @@ describe("payout bank validation & verification", () => {
   });
 
   it("returns friendly error when BankResolver provider is unconfigured or fails", async () => {
-    process.env.BANK_RESOLVER_PROVIDER = "paystack";
+    process.env.BANK_RESOLVER_PROVIDER = "velvpay";
     process.env.MOCK_PAYMENTS = "false";
-    delete process.env.PAYSTACK_SECRET_KEY;
+    delete process.env.VELVPAY_PUBLIC_KEY;
+    delete process.env.VELVPAY_SECRET_KEY;
 
     const resolver = getBankResolver();
-    await expect(resolver.resolveAccount("058", "0123456789")).rejects.toThrow(
+    await expect(resolver.resolveAccount("000013", "0123456789")).rejects.toThrow(
       ACCOUNT_VERIFY_ERROR
     );
   });

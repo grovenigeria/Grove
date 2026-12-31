@@ -1,6 +1,5 @@
 import { getPaymentProvider, isMockPaymentsEnabled } from "@/lib/env";
 import { findNigerianBank } from "@/lib/nigerian-banks";
-import { paystackProvider } from "@/lib/payments/paystack";
 import {
   fetchVelvPayBankList,
   getFallbackBankList,
@@ -13,7 +12,7 @@ export const ACCOUNT_VERIFY_ERROR =
 export const ACCOUNT_NOT_FOUND_ERROR =
   "We couldn't find that account at this bank. Check the bank and account number.";
 
-export type BankResolverProviderId = "velvpay" | "paystack" | "mock";
+export type BankResolverProviderId = "velvpay" | "mock";
 
 export interface BankResolver {
   readonly id: BankResolverProviderId;
@@ -31,8 +30,8 @@ export function getBankResolverProviderId(): BankResolverProviderId {
     throw new Error("BANK_RESOLVER_PROVIDER=mock is forbidden in production.");
   }
 
-  if (configured === "velvpay" || configured === "paystack") {
-    return configured;
+  if (configured === "velvpay") {
+    return "velvpay";
   }
   if (configured === "mock") {
     return "mock";
@@ -43,21 +42,14 @@ export function getBankResolverProviderId(): BankResolverProviderId {
     return "velvpay";
   }
 
-  if (isMockPaymentsEnabled()) {
+  if (isMockPaymentsEnabled() || paymentProvider === "mock") {
     if (isProd) {
       throw new Error("Mock BankResolver is forbidden in production.");
     }
     return "mock";
   }
 
-  if (paymentProvider === "mock") {
-    if (isProd) {
-      throw new Error("Mock BankResolver is forbidden in production.");
-    }
-    return "mock";
-  }
-
-  return paymentProvider;
+  return "velvpay";
 }
 
 export function validateBankAccountInput(
@@ -136,16 +128,19 @@ export function getBankResolver(): BankResolver {
   }
 
   return {
-    id: "paystack",
+    id: "velvpay",
     async resolveAccount(bankCode: string, accountNumber: string) {
       const check = validateBankAccountInput(bankCode, accountNumber);
       if (!check.ok) throw new Error(check.error);
       try {
-        return await paystackProvider.resolveBankAccount({
+        return await velvpayProvider.resolveBankAccount({
           bankCode: bankCode.trim(),
           accountNumber,
         });
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.message === ACCOUNT_NOT_FOUND_ERROR) {
+          throw err;
+        }
         throw new Error(ACCOUNT_VERIFY_ERROR);
       }
     },

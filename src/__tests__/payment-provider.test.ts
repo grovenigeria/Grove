@@ -1,7 +1,10 @@
-import { describe, expect, it, afterEach } from "vitest";
+import fs from "fs";
+import path from "path";
+import { describe, expect, it, afterEach, vi } from "vitest";
 import {
   getPaymentProcessorDisplayName,
   getPaymentProvider,
+  validateRuntimeEnv,
 } from "@/lib/env";
 import { getPaymentClient, velvpayProvider } from "@/lib/payments";
 import { POST as velvpayWebhookPost } from "@/app/api/webhooks/velvpay/route";
@@ -13,6 +16,7 @@ describe("Payment provider selection & VelvPay skeleton", () => {
   const originalMock = process.env.MOCK_PAYMENTS;
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     if (originalProvider === undefined) {
       delete process.env.PAYMENT_PROVIDER;
     } else {
@@ -32,17 +36,39 @@ describe("Payment provider selection & VelvPay skeleton", () => {
     expect(getPaymentProcessorDisplayName()).toBe("our payment processor");
   });
 
-  it("validates PAYMENT_PROVIDER=paystack | velvpay | mock and rejects unknown values", () => {
-    process.env.PAYMENT_PROVIDER = "paystack";
-    expect(getPaymentProvider()).toBe("paystack");
-    expect(getPaymentProcessorDisplayName()).toBe("Paystack");
-
+  it("validates PAYMENT_PROVIDER=velvpay | mock and rejects paystack/unknown values", () => {
     process.env.PAYMENT_PROVIDER = "velvpay";
     expect(getPaymentProvider()).toBe("velvpay");
     expect(getPaymentProcessorDisplayName()).toBe("bank transfer via VelvPay");
 
+    process.env.PAYMENT_PROVIDER = "mock";
+    expect(getPaymentProvider()).toBe("mock");
+    expect(getPaymentProcessorDisplayName()).toBe("our payment processor");
+
+    process.env.PAYMENT_PROVIDER = "paystack";
+    expect(() => getPaymentProvider()).toThrow(/Invalid PAYMENT_PROVIDER/);
+
     process.env.PAYMENT_PROVIDER = "stripe";
     expect(() => getPaymentProvider()).toThrow(/Invalid PAYMENT_PROVIDER/);
+  });
+
+  it("fails loudly in production if PAYMENT_PROVIDER is anything other than velvpay", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env.PAYMENT_PROVIDER = "mock";
+    expect(() => validateRuntimeEnv()).toThrow(/PAYMENT_PROVIDER must be "velvpay" in production/);
+  });
+
+  it("removes /api/webhooks/paystack so requests to it return 404", () => {
+    const paystackWebhookPath = path.join(
+      process.cwd(),
+      "src",
+      "app",
+      "api",
+      "webhooks",
+      "paystack",
+      "route.ts"
+    );
+    expect(fs.existsSync(paystackWebhookPath)).toBe(false);
   });
 
   it("throws when VelvPay credentials are missing", async () => {
@@ -94,11 +120,9 @@ describe("Payment provider selection & VelvPay skeleton", () => {
       logoSrc: "/brand/velvpay-logo.svg",
     });
 
-    for (const other of ["paystack", "mock"] as const) {
-      const content = getPaymentBadgeContent(other);
-      expect(content.isVelvPay).toBe(false);
-      expect(content.label).toBe("Paid securely online");
-      expect(content.logoSrc).toBeNull();
-    }
+    const content = getPaymentBadgeContent("mock");
+    expect(content.isVelvPay).toBe(false);
+    expect(content.label).toBe("Paid securely online");
+    expect(content.logoSrc).toBeNull();
   });
 });

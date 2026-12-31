@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
 import { z } from "zod";
-import { getPaystackWebhookSecret, isMockPaymentsEnabled } from "@/lib/env";
-import { POST as handlePaystackWebhook } from "@/app/api/webhooks/paystack/route";
+import { isMockPaymentsEnabled } from "@/lib/env";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 const mockCheckoutSchema = z.object({
   reference: z.string().min(4),
@@ -11,8 +10,7 @@ const mockCheckoutSchema = z.object({
 
 /**
  * Server-side helper for MOCK_PAYMENTS=true.
- * Signs a Paystack-style `charge.success` payload locally and calls the exact same
- * `/api/webhooks/paystack` handler so the entire confirmation flow is exercised.
+ * Confirms a pending mock gift through the same idempotent confirm_gift_and_assign_slot RPC.
  */
 export async function POST(req: NextRequest) {
   if (!isMockPaymentsEnabled()) {
@@ -34,40 +32,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
   }
 
-  const secret = getPaystackWebhookSecret();
-  const webhookPayload = JSON.stringify({
-    event: "charge.success",
-    data: {
-      reference: parsed.data.reference,
-      status: "success",
-      currency: "NGN",
-      amount: parsed.data.amount_kobo,
-    },
+  const admin = createAdminClient();
+  if (!admin) {
+    return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
+  }
+
+  const { error } = await admin.rpc("confirm_gift_and_assign_slot", {
+    p_payment_ref: parsed.data.reference,
+    p_paid_amount_kobo: parsed.data.amount_kobo,
+    p_currency: "NGN",
   });
 
-  const signature = crypto
-    .createHmac("sha512", secret)
-    .update(webhookPayload)
-    .digest("hex");
-
-  const internalReq = new NextRequest(
-    new URL("/api/webhooks/paystack", req.url),
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-paystack-signature": signature,
-      },
-      body: webhookPayload,
-    }
-  );
-
-  const res = await handlePaystackWebhook(internalReq);
-  if (!res.ok) {
-    const errJson = await res.json().catch(() => ({}));
+  if (error) {
     return NextResponse.json(
-      { error: errJson.error || "Webhook simulation failed" },
-      { status: res.status }
+      { error: error.message || "Mock confirmation failed" },
+      { status: 400 }
     );
   }
 

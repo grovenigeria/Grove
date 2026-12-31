@@ -98,8 +98,6 @@ const REAL_SUSPICIOUS_EVENTS = new Set([
   "velvpay_verify_api_mismatch",
   "velvpay_webhook_bad_signature",
   "velvpay_webhook_replay",
-  "paystack_webhook_amount_mismatch",
-  "paystack_webhook_bad_signature",
   "verify_amount_mismatch",
   "verify_currency_mismatch",
   "card_testing_blocked",

@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 /**
  * Same-origin CSRF guard for state-changing API routes.
  * Returns true if the request is same-origin (or safe method), false otherwise.
- * Paystack webhooks are exempt (verified via HMAC SHA512 signature).
+ * VelvPay webhooks are exempt (verified via bearer secret token).
  */
 export function verifySameOrigin(req: NextRequest): boolean {
   const method = req.method.toUpperCase();

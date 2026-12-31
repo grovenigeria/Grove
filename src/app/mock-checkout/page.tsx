@@ -11,12 +11,7 @@ function MockCheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const provider = usePaymentProvider();
-  const providerLabel =
-    provider === "velvpay"
-      ? "VelvPay "
-      : provider === "paystack"
-        ? "Paystack "
-        : "";
+  const providerLabel = provider === "velvpay" ? "VelvPay " : "";
   const ref = searchParams.get("ref") || "";
   const slug = searchParams.get("slug") || "demo";
   const amount = Number(searchParams.get("amount") || 0);

@@ -25,7 +25,7 @@ const SAMPLE_ADMIN_DATA: AdminDataset = {
     { key: "NEXT_PUBLIC_SUPABASE_URL", set: true },
     { key: "SUPABASE_SERVICE_ROLE_KEY", set: true },
     { key: "PAYMENT_PROVIDER", set: true },
-    { key: "PAYSTACK_SECRET_KEY", set: true },
+    { key: "VELVPAY_SECRET_KEY", set: true },
     { key: "CRON_SECRET", set: true },
     { key: "RESEND_API_KEY", set: false },
     { key: "ADMIN_EMAILS", set: true },
@@ -190,7 +190,7 @@ const SAMPLE_ADMIN_DATA: AdminDataset = {
   webhookLogs: [
     {
       id: "w1",
-      provider: "paystack",
+      provider: "velvpay",
       event_type: "charge.success",
       payment_ref: "grv_12345",
       status: "processed",

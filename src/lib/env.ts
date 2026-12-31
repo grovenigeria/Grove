@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-export type PaymentProviderId = "paystack" | "velvpay" | "mock";
+export type PaymentProviderId = "velvpay" | "mock";
 
-const paymentProviderSchema = z.enum(["paystack", "velvpay", "mock"]);
+const paymentProviderSchema = z.enum(["velvpay", "mock"]);
 
 const prodEnvSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.string().url(),
@@ -10,10 +10,6 @@ const prodEnvSchema = z.object({
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(10),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(10),
   CRON_SECRET: z.string().min(12),
-});
-
-const paystackEnvSchema = z.object({
-  PAYSTACK_SECRET_KEY: z.string().min(10),
 });
 
 const velvpayEnvSchema = z.object({
@@ -28,12 +24,12 @@ export function getPaymentProvider(): PaymentProviderId {
     const parsed = paymentProviderSchema.safeParse(raw);
     if (!parsed.success) {
       throw new Error(
-        `Invalid PAYMENT_PROVIDER "${raw}". Expected "paystack", "velvpay", or "mock".`
+        `Invalid PAYMENT_PROVIDER "${raw}". Expected "velvpay" or "mock".`
       );
     }
     return parsed.data;
   }
-  return process.env.MOCK_PAYMENTS === "true" ? "mock" : "paystack";
+  return process.env.MOCK_PAYMENTS === "true" ? "mock" : "velvpay";
 }
 
 /**
@@ -42,7 +38,6 @@ export function getPaymentProvider(): PaymentProviderId {
  */
 export function getPaymentProcessorDisplayName(): string {
   const provider = getPaymentProvider();
-  if (provider === "paystack") return "Paystack";
   if (provider === "velvpay") return "bank transfer via VelvPay";
   return "our payment processor";
 }
@@ -54,10 +49,6 @@ export function isPaymentTestMode(): boolean {
   if (provider === "velvpay") {
     const pub = process.env.VELVPAY_PUBLIC_KEY ?? "";
     return pub.startsWith("PK_TEST_") || pub.toLowerCase().includes("test");
-  }
-  if (provider === "paystack") {
-    const sec = process.env.PAYSTACK_SECRET_KEY ?? "";
-    return sec.startsWith("sk_test_");
   }
   return false;
 }
@@ -104,6 +95,13 @@ let envValidated = false;
  * Also verifies no NEXT_PUBLIC_* variable contains SECRET or SERVICE.
  */
 export function validateRuntimeEnv(): void {
+  const provider = getPaymentProvider();
+  if (process.env.NODE_ENV === "production" && provider !== "velvpay") {
+    throw new Error(
+      `PAYMENT_PROVIDER must be "velvpay" in production (got "${provider}").`
+    );
+  }
+
   if (envValidated) return;
   envValidated = true;
 
@@ -116,14 +114,12 @@ export function validateRuntimeEnv(): void {
     }
   }
 
-  const provider = getPaymentProvider();
-
   if (process.env.NODE_ENV === "production") {
     if (process.env.BANK_RESOLVER_PROVIDER?.trim().toLowerCase() === "mock") {
       throw new Error("BANK_RESOLVER_PROVIDER=mock is forbidden in production.");
     }
     if (
-      (process.env.MOCK_PAYMENTS === "true" || provider === "mock") &&
+      process.env.MOCK_PAYMENTS === "true" &&
       process.env.ALLOW_MOCK_IN_PROD !== "true"
     ) {
       throw new Error(
@@ -140,22 +136,12 @@ export function validateRuntimeEnv(): void {
           parsed.error.issues.map((i) => i.path.join(".")).join(", ")
         );
       }
-      if (provider === "paystack") {
-        const ps = paystackEnvSchema.safeParse(process.env);
-        if (!ps.success) {
-          console.warn(
-            "[Grove Env Warning] Missing Paystack variables:",
-            ps.error.issues.map((i) => i.path.join(".")).join(", ")
-          );
-        }
-      } else if (provider === "velvpay") {
-        const vp = velvpayEnvSchema.safeParse(process.env);
-        if (!vp.success) {
-          console.warn(
-            "[Grove Env Warning] Missing VelvPay variables:",
-            vp.error.issues.map((i) => i.path.join(".")).join(", ")
-          );
-        }
+      const vp = velvpayEnvSchema.safeParse(process.env);
+      if (!vp.success) {
+        console.warn(
+          "[Grove Env Warning] Missing VelvPay variables:",
+          vp.error.issues.map((i) => i.path.join(".")).join(", ")
+        );
       }
     }
   }
@@ -277,23 +263,6 @@ export function getAdminRecentAuthMaxAgeMs(): number {
   const raw = Number(process.env.ADMIN_RECENT_AUTH_MINUTES ?? "60");
   const mins = Number.isFinite(raw) && raw >= 1 && raw <= 1440 ? raw : 60;
   return mins * 60 * 1000;
-}
-
-export function getPaystackWebhookSecret(): string {
-  if (process.env.PAYSTACK_SECRET_KEY) {
-    return process.env.PAYSTACK_SECRET_KEY;
-  }
-  if (isMockPaymentsEnabled()) {
-    return "grove_mock_paystack_secret";
-  }
-  return "";
-}
-
-export function getPaystackAllowedIps(): string[] {
-  return (process.env.PAYSTACK_WEBHOOK_IPS ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
 }
 
 export function getAdminEmails(): string[] {
