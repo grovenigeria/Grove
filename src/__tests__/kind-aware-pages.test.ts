@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import fs from "fs";
+import path from "path";
 import { NextRequest } from "next/server";
 import sharp from "sharp";
 import {
@@ -12,6 +14,7 @@ import {
   renderTreeShareCard,
   truncateShareText,
 } from "@/lib/share-card";
+import { resolvePublicOwnerName } from "@/lib/tree-service";
 import type { PublicTreePayload } from "@/lib/types";
 
 const mockTreeSelect = vi.fn();
@@ -404,9 +407,124 @@ describe("Kind-aware share snapshots & privacy", () => {
           topGifterHandle: null,
         });
         expect(res.headers.get("content-type")).toContain("image/png");
+        const meta = await sharp(Buffer.from(await res.arrayBuffer())).metadata();
+        if (format === "og") {
+          expect(meta.width).toBe(1200);
+          expect(meta.height).toBe(630);
+        } else if (format === "square") {
+          expect(meta.width).toBe(1080);
+          expect(meta.height).toBe(1080);
+        } else {
+          expect(meta.width).toBe(1080);
+          expect(meta.height).toBe(1920);
+        }
       }
     }
   }, 30_000);
+
+  it("loads NotoSans-Bold.ttf containing U+20A6 (₦) and never derives public names from email", () => {
+    const fontPath = path.join(process.cwd(), "src", "assets", "NotoSans-Bold.ttf");
+    const buf = fs.readFileSync(fontPath);
+    const numTables = buf.readUInt16BE(4);
+    let cmapOff = 0;
+    for (let i = 0; i < numTables; i++) {
+      const off = 12 + i * 16;
+      if (buf.toString("ascii", off, off + 4) === "cmap") cmapOff = buf.readUInt32BE(off + 8);
+    }
+    const nSub = buf.readUInt16BE(cmapOff + 2);
+    let hasNaira = false;
+    for (let i = 0; i < nSub; i++) {
+      const subOff = cmapOff + buf.readUInt32BE(cmapOff + 4 + i * 8 + 4);
+      const fmt = buf.readUInt16BE(subOff);
+      if (fmt === 4) {
+        const segCount = buf.readUInt16BE(subOff + 6) / 2;
+        for (let s = 0; s < segCount; s++) {
+          const endCode = buf.readUInt16BE(subOff + 14 + s * 2);
+          const startCode = buf.readUInt16BE(subOff + 16 + segCount * 2 + s * 2);
+          if (0x20a6 >= startCode && 0x20a6 <= endCode) hasNaira = true;
+        }
+      } else if (fmt === 12) {
+        const nGroups = buf.readUInt32BE(subOff + 12);
+        for (let g = 0; g < nGroups; g++) {
+          const start = buf.readUInt32BE(subOff + 16 + g * 12);
+          const end = buf.readUInt32BE(subOff + 16 + g * 12 + 4);
+          if (0x20a6 >= start && 0x20a6 <= end) hasNaira = true;
+        }
+      }
+    }
+    expect(hasNaira).toBe(true);
+
+    const treeServiceSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "lib", "tree-service.ts"),
+      "utf8"
+    );
+    expect(treeServiceSrc).not.toMatch(/email\?\.\s*split\s*\(\s*["']@["']\s*\)/);
+
+    const supportModel = buildShareCardModel(
+      makePayload({
+        ownerDisplayName: "Adaora",
+        tree: { kind: "support", item_name: "Coffee", is_amounts_public: true, cta_label: "Buy me coffee" },
+      })
+    );
+    expect(supportModel.ctaText).toBe("Buy me coffee");
+    expect(supportModel.unitPriceLabel).toContain("₦");
+    expect(supportModel.headline).toBe("Support Adaora");
+    expect(supportModel.handleChip).toBe("Adaora · @adaora");
+    expect(supportModel.handwrittenNote).toBe("every little bit counts");
+    expect(supportModel.stageChipLabel).toBe("Stage 1 of 8");
+    expect(supportModel.countLabel).not.toContain("Gift box");
+
+    const giftModel = buildShareCardModel(
+      makePayload({
+        ownerDisplayName: "Zayd",
+        tree: { kind: "gift", item_name: "Gift box", is_amounts_public: false },
+      })
+    );
+    expect(giftModel.headline).toBe("Drop a gift box for Zayd");
+    expect(giftModel.handwrittenNote).toBe("it takes a village");
+    expect(giftModel.unitPriceLabel).toBeNull();
+
+    const emptyTitleFundraiser = buildShareCardModel(
+      makePayload({
+        ownerDisplayName: "Zayd",
+        totalRaisedKobo: 38000000,
+        tree: { kind: "fundraiser", title: "", goal_amount_kobo: 100000000, is_amounts_public: true },
+      })
+    );
+    expect(emptyTitleFundraiser.headline).toBe("Help Zayd reach the goal");
+    expect(emptyTitleFundraiser.handwrittenNote).toBeNull();
+    expect(emptyTitleFundraiser.raisedOfGoalLabel).toContain("₦");
+
+    // Scrubs stale email-prefix display_name and never derives public name from email
+    const resolvedFromStale = resolvePublicOwnerName({
+      displayName: "taztaz162004",
+      username: "zayd",
+      email: "taztaz162004@gmail.com",
+      treeTitle: "Zayd's Grove",
+      treeSlug: "zayd",
+    });
+    expect(resolvedFromStale).toBe("Zayd's Grove");
+    expect(resolvedFromStale).not.toContain("taztaz162004");
+
+    const resolvedNoDisplay = resolvePublicOwnerName({
+      displayName: null,
+      username: "zayd",
+      email: "grovenigeria@gmail.com",
+      treeTitle: "",
+      treeSlug: "zayd",
+    });
+    expect(resolvedNoDisplay).toBe("zayd");
+    expect(resolvedNoDisplay).not.toContain("grovenigeria");
+
+    const scrubbedModel = buildShareCardModel(
+      makePayload({
+        ownerDisplayName: resolvedFromStale,
+        tree: { slug: "zayd", title: "Zayd's Grove", kind: "gift", item_name: "Gift box" },
+      })
+    );
+    expect(scrubbedModel.headline).not.toContain("taztaz162004");
+    expect(scrubbedModel.handleChip).not.toContain("taztaz162004");
+  });
 
   it("allows only ?w=360, ?w=720 or full size on /api/trees/[slug]/share while keeping cache headers", async () => {
     const req360 = new NextRequest("http://localhost:3000/api/trees/demo/share?format=og&w=360");

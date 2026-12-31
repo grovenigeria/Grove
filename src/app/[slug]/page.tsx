@@ -8,6 +8,7 @@ import { TreeLoadingFallback } from "@/components/TreeLoadingFallback";
 import { getPublicTreePayload } from "@/lib/tree-service";
 import { DEMO_TREE_PAYLOAD } from "@/lib/demo-data";
 import { getPlatformFeePercent } from "@/lib/env";
+import { resolveTreeCta } from "@/lib/tree-config";
 
 interface TreePageProps {
   params: Promise<{ slug: string }>;
@@ -26,19 +27,22 @@ export async function generateMetadata({ params }: TreePageProps): Promise<Metad
   ).replace(/\/$/, "");
   const ogImg = `${appUrl}/${slug}/opengraph-image?v=2`;
 
+  const ctaText = resolveTreeCta(payload.tree.kind, payload.tree.cta_label);
+  const metaDesc = `${ctaText} on ${payload.tree.title}.`;
+
   return {
     title: `${payload.tree.title} — Grove`,
-    description: `Drop a gift and leave a wish on ${payload.tree.title}.`,
+    description: metaDesc,
     openGraph: {
       title: `${payload.tree.title} — Grove`,
-      description: `Drop a gift and leave a wish on ${payload.tree.title}.`,
+      description: metaDesc,
       type: "website",
       images: [{ url: ogImg, width: 1200, height: 630, alt: payload.tree.title }],
     },
     twitter: {
       card: "summary_large_image",
       title: `${payload.tree.title} — Grove`,
-      description: `Drop a gift and leave a wish on ${payload.tree.title}.`,
+      description: metaDesc,
       images: [ogImg],
     },
   };

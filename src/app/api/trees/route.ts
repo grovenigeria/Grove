@@ -343,7 +343,6 @@ export async function POST(req: NextRequest) {
       display_name:
         (user.user_metadata?.full_name as string | undefined) ??
         resolvedSlug ??
-        user.email?.split("@")[0] ??
         "Grove Owner",
     },
     { onConflict: "id" }

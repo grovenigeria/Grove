@@ -22,13 +22,18 @@ export function truncateShareText(raw: string, maxLen: number): string {
 
 export interface ShareCardModel {
   kind: TreeKind;
+  kindLabel: string;
   title: string;
   ownerName: string;
+  username: string;
+  handleChip: string;
   ownerInitial: string;
   headline: string;
+  handwrittenNote: string | null;
   urlPath: string;
   stageNumber: number;
   stageName: string;
+  stageChipLabel: string;
   countLabel: string;
   itemName: string;
   unitPriceLabel: string | null;
@@ -39,6 +44,7 @@ export interface ShareCardModel {
   isEnded: boolean;
   raisedLabel: string | null;
   goalLabel: string | null;
+  raisedOfGoalLabel: string | null;
   ctaText: string;
   statusBanner: string | null;
   showAmounts: boolean;
@@ -49,9 +55,22 @@ export function buildShareCardModel(payload: PublicTreePayload): ShareCardModel 
     payload.tree.kind === "support" || payload.tree.kind === "fundraiser"
       ? payload.tree.kind
       : "gift";
-  const ownerName = truncateShareText(payload.ownerDisplayName || payload.tree.title, 28);
-  const title = truncateShareText(payload.tree.title, 44);
-  const itemName = truncateShareText(payload.tree.item_name || "Gift box", 20);
+  const kindLabel =
+    kind === "support" ? "Support" : kind === "fundraiser" ? "Fundraiser" : "Gift";
+  const ownerName = truncateShareText(payload.ownerDisplayName || payload.tree.title, 26);
+  const username = truncateShareText(payload.tree.slug, 24);
+  const handleChip = truncateShareText(`${ownerName} · @${payload.tree.slug}`, 34);
+  const rawTitle = (payload.tree.title || "").trim();
+  const title = truncateShareText(rawTitle, 44);
+  const itemName = truncateShareText(
+    payload.tree.item_name ||
+      (kind === "support"
+        ? "Coffee"
+        : kind === "fundraiser"
+          ? "Contribution"
+          : "Gift box"),
+    20
+  );
   const ownerInitial = (ownerName || title || "G").charAt(0).toUpperCase();
   const showAmounts = Boolean(payload.tree.is_amounts_public);
 
@@ -68,7 +87,15 @@ export function buildShareCardModel(payload: PublicTreePayload): ShareCardModel 
       : { hasDeadline: false, isEnded: false, daysLeft: 0, label: null };
 
   const isEnded = !payload.tree.is_active || Boolean(payload.tree.deleted_at) || deadlineStatus.isEnded;
-  const ctaDefault = resolveTreeCta(kind, payload.tree.cta_label);
+  const customCta = payload.tree.cta_label?.trim();
+  const ctaDefault =
+    customCta ||
+    (kind === "support"
+      ? "Support me"
+      : kind === "fundraiser"
+        ? "Support this goal"
+        : `Drop a ${pluralize(1, itemName).toLowerCase()}`);
+
   const statusBanner =
     kind === "fundraiser"
       ? deadlineStatus.isEnded
@@ -82,10 +109,17 @@ export function buildShareCardModel(payload: PublicTreePayload): ShareCardModel 
 
   const headline =
     kind === "support"
-      ? truncateShareText(`Support ${ownerName}`, 40)
+      ? truncateShareText(`Support ${ownerName}`, 36)
       : kind === "fundraiser"
-        ? title
-        : truncateShareText(`Drop a ${pluralize(1, itemName).toLowerCase()} for ${ownerName}`, 46);
+        ? title || truncateShareText(`Help ${ownerName} reach the goal`, 44)
+        : truncateShareText(`Drop a ${pluralize(1, itemName).toLowerCase()} for ${ownerName}`, 44);
+
+  const handwrittenNote =
+    kind === "gift"
+      ? "it takes a village"
+      : kind === "support"
+        ? "every little bit counts"
+        : null;
 
   const unitPriceLabel =
     showAmounts && payload.tree.box_price_kobo > 0
@@ -100,16 +134,28 @@ export function buildShareCardModel(payload: PublicTreePayload): ShareCardModel 
     showAmounts && kind === "fundraiser" && payload.tree.goal_amount_kobo
       ? `Goal ${formatNaira(payload.tree.goal_amount_kobo)}`
       : null;
+  const raisedOfGoalLabel =
+    showAmounts &&
+    kind === "fundraiser" &&
+    payload.totalRaisedKobo !== null &&
+    payload.tree.goal_amount_kobo
+      ? `${formatNaira(payload.totalRaisedKobo)} of ${formatNaira(payload.tree.goal_amount_kobo)}`
+      : null;
 
   return {
     kind,
+    kindLabel,
     title,
     ownerName,
+    username,
+    handleChip,
     ownerInitial,
     headline,
+    handwrittenNote,
     urlPath: `grove.ng/${payload.tree.slug}`,
     stageNumber: growth.stage.stageNumber,
     stageName: growth.stage.name,
+    stageChipLabel: `Stage ${growth.stage.stageNumber} of 8`,
     countLabel: formatTreeCountLabel({
       count: payload.totalBoxes,
       kind,
@@ -124,6 +170,7 @@ export function buildShareCardModel(payload: PublicTreePayload): ShareCardModel 
     isEnded,
     raisedLabel,
     goalLabel,
+    raisedOfGoalLabel,
     ctaText: statusBanner ?? ctaDefault,
     statusBanner,
     showAmounts,
@@ -136,7 +183,7 @@ async function getAvatarDataUri(avatarUrl: string | null | undefined): Promise<s
     const res = await fetch(avatarUrl, { signal: AbortSignal.timeout(2000) });
     if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
-    const png = await sharp(buf).resize(160, 160, { fit: "cover" }).png().toBuffer();
+    const png = await sharp(buf).resize(220, 220, { fit: "cover" }).png().toBuffer();
     return `data:image/png;base64,${png.toString("base64")}`;
   } catch {
     return null;
@@ -146,9 +193,9 @@ async function getAvatarDataUri(avatarUrl: string | null | undefined): Promise<s
 async function getQrDataUri(slug: string): Promise<string | null> {
   try {
     return await QRCode.toDataURL(`https://www.grove.ng/${slug}`, {
-      width: 180,
-      margin: 1,
-      color: { dark: "#12372A", light: "#FFF6E5" },
+      width: 240,
+      margin: 2,
+      color: { dark: "#12372A", light: "#FFFFFF" },
     });
   } catch {
     return null;
@@ -201,6 +248,7 @@ let cachedFonts: {
   caprasimo: Buffer;
   figtree: Buffer;
   gochi: Buffer;
+  notoSans: Buffer;
 } | null = null;
 
 const pngDataUriCache = new Map<string, string>();
@@ -212,9 +260,29 @@ function getLocalFonts() {
       caprasimo: readFileSync(path.join(assetsDir, "Caprasimo-Regular.ttf")),
       figtree: readFileSync(path.join(assetsDir, "Figtree-Bold.woff")),
       gochi: readFileSync(path.join(assetsDir, "GochiHand-Regular.ttf")),
+      notoSans: readFileSync(path.join(assetsDir, "NotoSans-Bold.ttf")),
     };
   }
   return cachedFonts;
+}
+
+async function getCoverStageDataUri(
+  stageNumber: number,
+  width: number,
+  height: number
+): Promise<string> {
+  const relPath = `tree/stage-${stageNumber}.webp`;
+  const key = `${relPath}:cover:${width}x${height}`;
+  const existing = pngDataUriCache.get(key);
+  if (existing) return existing;
+  const fullPath = path.join(process.cwd(), "public", relPath);
+  const pngBuf = await sharp(fullPath)
+    .resize(width, height, { fit: "cover", position: "bottom" })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  const uri = `data:image/png;base64,${pngBuf.toString("base64")}`;
+  pngDataUriCache.set(key, uri);
+  return uri;
 }
 
 async function getPngDataUri(relPath: string, resizeW?: number): Promise<string> {
@@ -644,22 +712,27 @@ export async function renderTreeShareCard(params: {
   const fonts = getLocalFonts();
   const model = buildShareCardModel(payload);
 
-  const stageDataUri = await getPngDataUri(`tree/stage-${model.stageNumber}.webp`, 900);
-  const ornUris = await Promise.all(
-    [1, 2, 3, 4, 5].map((n) => getPngDataUri(`tree/ornaments/orn-${n}.webp`, 88))
-  );
-  const [avatarUri, qrUri] = await Promise.all([
-    getAvatarDataUri(payload.tree.avatar_url),
-    format === "story" || format === "square"
-      ? getQrDataUri(payload.tree.slug)
-      : Promise.resolve(null),
-  ]);
+  const FOREST = "#12372A";
+  const CREAM = "#FFF5E1";
+  const TANGERINE = "#FF6B35";
+  const SAGE = "#7BD389";
+  const GOLD = "#FFE27A";
+  const CARD_BORDER = `3px solid ${FOREST}`;
+  const CARD_SHADOW = `6px 6px 0px ${FOREST}`;
+  const SMALL_SHADOW = `4px 4px 0px ${FOREST}`;
 
-  const visibleGifts = payload.gifts.slice(0, 60);
-  const placements = computeDeterministicOrnamentPlacements(
-    visibleGifts.map((g, i) => g.slot_index ?? i),
-    model.stageNumber
-  );
+  const treeDims =
+    format === "story"
+      ? { w: 880, h: model.kind === "fundraiser" ? 500 : model.kind === "support" ? 500 : 580 }
+      : format === "square"
+        ? { w: 944, h: model.kind === "fundraiser" ? 320 : 450 }
+        : { w: 460, h: 430 };
+
+  const [stageDataUri, avatarUri, qrUri] = await Promise.all([
+    getCoverStageDataUri(model.stageNumber, treeDims.w, treeDims.h),
+    getAvatarDataUri(payload.tree.avatar_url),
+    getQrDataUri(payload.tree.slug),
+  ]);
 
   const ornamentBucket = Math.floor(payload.totalBoxes / 5);
   const cacheTag = `"${payload.tree.id}-k${model.kind}-s${model.stageNumber}-b${ornamentBucket}-p${model.goalPercent}-a${
@@ -675,9 +748,84 @@ export async function renderTreeShareCard(params: {
     { name: "Caprasimo", data: fonts.caprasimo, style: "normal" as const, weight: 400 as const },
     { name: "Figtree", data: fonts.figtree, style: "normal" as const, weight: 700 as const },
     { name: "Gochi Hand", data: fonts.gochi, style: "normal" as const, weight: 400 as const },
+    { name: "NotoSans", data: fonts.notoSans, style: "normal" as const, weight: 700 as const },
   ];
 
-  const renderAvatar = (size: number) =>
+  const renderGroveLogo = (fontSize: number, centered = false) => {
+    const ornSize = Math.round(fontSize * 0.74);
+    return (
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: centered ? "center" : "flex-start",
+          gap: "2px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            fontFamily: "Caprasimo",
+            fontSize: `${fontSize}px`,
+            lineHeight: 1,
+            color: FOREST,
+            letterSpacing: "-0.02em",
+          }}
+        >
+          <span>Gr</span>
+          <svg
+            width={ornSize}
+            height={Math.round(ornSize * 1.15)}
+            viewBox="0 0 36 42"
+            style={{ marginLeft: "1px", marginRight: "1px", marginTop: "-4px" }}
+          >
+            <path
+              d="M18 11 C19 5, 25 3, 27 6 C25 10, 21 11, 18 11 Z"
+              fill={SAGE}
+              stroke={FOREST}
+              strokeWidth="2.2"
+            />
+            <path
+              d="M18 3 C17.5 6, 18 9, 18 12"
+              stroke={FOREST}
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              fill="none"
+            />
+            <circle
+              cx="18"
+              cy="25"
+              r="12.5"
+              fill={TANGERINE}
+              stroke={FOREST}
+              strokeWidth="2.6"
+            />
+            <path
+              d="M12.5 20 C13.5 17, 16 16, 18 16.5"
+              stroke={CREAM}
+              strokeWidth="2"
+              strokeLinecap="round"
+              fill="none"
+            />
+          </svg>
+          <span>ve</span>
+        </div>
+        <span
+          style={{
+            fontFamily: "Figtree, NotoSans",
+            fontSize: `${Math.max(15, Math.round(fontSize * 0.36))}px`,
+            fontWeight: 700,
+            color: FOREST,
+          }}
+        >
+          collect on grove
+        </span>
+      </div>
+    );
+  };
+
+  const renderAvatarCircle = (size: number, borderW = 3) =>
     avatarUri ? (
       <img
         src={avatarUri}
@@ -688,8 +836,9 @@ export async function renderTreeShareCard(params: {
           width: `${size}px`,
           height: `${size}px`,
           borderRadius: "999px",
-          border: "3px solid #111111",
+          border: `${borderW}px solid ${FOREST}`,
           objectFit: "cover",
+          backgroundColor: "#FFFFFF",
         }}
       />
     ) : (
@@ -698,103 +847,129 @@ export async function renderTreeShareCard(params: {
           width: `${size}px`,
           height: `${size}px`,
           borderRadius: "999px",
-          border: "3px solid #111111",
-          backgroundColor: "#FFE27A",
+          border: `${borderW}px solid ${FOREST}`,
+          backgroundColor: TANGERINE,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           fontFamily: "Caprasimo",
           fontSize: `${Math.round(size * 0.48)}px`,
-          color: "#12372A",
+          color: "#FFFFFF",
         }}
       >
         {model.ownerInitial}
       </div>
     );
 
-  const renderTreeCanvas = (boxW: number, boxH: number, showOrnaments: boolean) => (
+  const renderHandleChip = (avatarSize = 34, fontSize = 20) => (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "10px",
+        backgroundColor: "#FFFFFF",
+        border: CARD_BORDER,
+        borderRadius: "999px",
+        padding: "6px 18px 6px 8px",
+      }}
+    >
+      {renderAvatarCircle(avatarSize, 2)}
+      <span
+        style={{
+          fontFamily: "NotoSans, Figtree",
+          fontSize: `${fontSize}px`,
+          fontWeight: 700,
+          color: FOREST,
+        }}
+      >
+        {model.handleChip}
+      </span>
+    </div>
+  );
+
+  const renderKindChip = (fontSize = 18) => (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        backgroundColor: SAGE,
+        border: CARD_BORDER,
+        borderRadius: "999px",
+        padding: "5px 16px",
+        fontFamily: "Figtree, NotoSans",
+        fontSize: `${fontSize}px`,
+        fontWeight: 700,
+        color: FOREST,
+      }}
+    >
+      {model.kindLabel}
+    </div>
+  );
+
+  const renderTreeFrame = (w: number, h: number) => (
     <div
       style={{
         position: "relative",
         display: "flex",
-        alignItems: "flex-end",
-        justifyContent: "center",
-        width: `${boxW}px`,
-        height: `${boxH}px`,
-        backgroundColor: "#FFF6E5",
-        border: "3px solid #111111",
-        borderRadius: "20px",
+        width: `${w}px`,
+        height: `${h}px`,
+        backgroundColor: CREAM,
+        border: CARD_BORDER,
+        borderRadius: "24px",
+        boxShadow: CARD_SHADOW,
         overflow: "hidden",
       }}
     >
-      <div
-        style={{
-          position: "absolute",
-          top: "12px",
-          left: "12px",
-          display: "flex",
-          backgroundColor: "#12372A",
-          color: "#FFF6E5",
-          borderRadius: "999px",
-          padding: "5px 12px",
-          fontFamily: "Figtree",
-          fontSize: "13px",
-          fontWeight: 700,
-        }}
-      >
-        {`STAGE ${model.stageNumber}: ${model.stageName.toUpperCase()}`}
-      </div>
       <img
         src={stageDataUri}
         alt=""
-        width={boxW}
-        height={boxH}
+        width={w}
+        height={h}
         style={{
-          width: `${boxW}px`,
-          height: `${boxH}px`,
-          objectFit: "contain",
+          width: `${w}px`,
+          height: `${h}px`,
+          objectFit: "cover",
           objectPosition: "bottom center",
         }}
       />
-      {showOrnaments &&
-        visibleGifts.map((gift, idx) => {
-          const pos = placements.get(gift.slot_index ?? idx);
-          if (!pos) return null;
-          const leftPx = Math.round((pos.xPct / 100) * boxW) - 14;
-          const topPx = Math.round((pos.yPct / 100) * boxH) - 14;
-          const ornSrc = ornUris[idx % ornUris.length];
-          return (
-            <img
-              key={gift.id ?? idx}
-              src={ornSrc}
-              alt=""
-              width={28}
-              height={28}
-              style={{
-                position: "absolute",
-                left: `${leftPx}px`,
-                top: `${topPx}px`,
-                width: "28px",
-                height: "28px",
-              }}
-            />
-          );
-        })}
+      <div
+        style={{
+          position: "absolute",
+          top: "14px",
+          left: "14px",
+          display: "flex",
+          backgroundColor: "#FFFFFF",
+          border: CARD_BORDER,
+          borderRadius: "999px",
+          padding: "5px 14px",
+          fontFamily: "Figtree, NotoSans",
+          fontSize: format === "story" ? "18px" : "15px",
+          fontWeight: 700,
+          color: FOREST,
+        }}
+      >
+        {model.stageChipLabel}
+      </div>
     </div>
   );
 
-  const renderProgressBlock = (barHeight = 20) => {
+  const renderFundraiserProgressCard = (compact = false) => {
     if (model.kind !== "fundraiser") return null;
+    const statusChip = model.goalReached
+      ? "Goal reached"
+      : model.deadlineLabel;
     return (
       <div
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: "8px",
+          gap: compact ? "8px" : "12px",
           backgroundColor: "#FFFFFF",
-          border: "3px solid #111111",
-          borderRadius: "16px",
-          padding: "14px 16px",
+          border: CARD_BORDER,
+          borderRadius: "24px",
+          boxShadow: CARD_SHADOW,
+          padding: compact ? "14px 18px" : "20px 24px",
+          width: "100%",
         }}
       >
         <div
@@ -802,25 +977,25 @@ export async function renderTreeShareCard(params: {
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            fontFamily: "Figtree",
-            fontSize: "18px",
+            fontFamily: "NotoSans, Figtree",
+            fontSize: compact ? "18px" : "24px",
             fontWeight: 700,
-            color: "#12372A",
+            color: FOREST,
           }}
         >
-          <span>{model.goalReached ? "Goal reached" : `${model.goalPercent}% of goal`}</span>
-          {model.deadlineLabel ? (
+          <span>{`${model.goalPercent}% of goal`}</span>
+          {statusChip ? (
             <span
               style={{
-                backgroundColor: model.isEnded ? "#FFE27A" : "#FFF6E5",
-                border: "2px solid #111111",
+                backgroundColor: model.isEnded || model.goalReached ? GOLD : FOREST,
+                color: model.isEnded || model.goalReached ? FOREST : "#FFFFFF",
+                border: `2px solid ${FOREST}`,
                 borderRadius: "999px",
-                padding: "2px 10px",
-                fontSize: "14px",
-                color: "#111111",
+                padding: "4px 14px",
+                fontSize: compact ? "14px" : "18px",
               }}
             >
-              {model.deadlineLabel}
+              {statusChip}
             </span>
           ) : null}
         </div>
@@ -828,10 +1003,10 @@ export async function renderTreeShareCard(params: {
           style={{
             display: "flex",
             width: "100%",
-            height: `${barHeight}px`,
+            height: compact ? "16px" : "22px",
             borderRadius: "999px",
-            border: "2px solid #111111",
-            backgroundColor: "#FFF6E5",
+            border: CARD_BORDER,
+            backgroundColor: CREAM,
             overflow: "hidden",
           }}
         >
@@ -839,56 +1014,122 @@ export async function renderTreeShareCard(params: {
             style={{
               width: `${Math.max(4, model.goalPercent)}%`,
               height: "100%",
-              backgroundColor: "#7BD389",
+              backgroundColor: SAGE,
             }}
           />
         </div>
-        {model.raisedLabel && model.goalLabel ? (
+        {model.raisedOfGoalLabel ? (
           <div
             style={{
               display: "flex",
-              justifyContent: "space-between",
-              fontFamily: "Figtree",
-              fontSize: "15px",
+              fontFamily: "NotoSans, Figtree",
+              fontSize: compact ? "16px" : "20px",
               fontWeight: 700,
-              color: "#111111",
+              color: FOREST,
             }}
           >
-            <span>{model.raisedLabel}</span>
-            <span>{model.goalLabel}</span>
+            {model.raisedOfGoalLabel}
           </div>
         ) : null}
       </div>
     );
   };
 
-  const renderSupportCtaGraphic = () => (
+  const renderOrangeButton = (fontSize = 30, py = 16) => (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "12px",
+        width: "100%",
+        backgroundColor: model.statusBanner ? GOLD : TANGERINE,
+        border: CARD_BORDER,
+        borderRadius: "24px",
+        boxShadow: CARD_SHADOW,
+        padding: `${py}px 24px`,
+      }}
+    >
+      <span
+        style={{
+          fontFamily: "Caprasimo, NotoSans",
+          fontSize: `${fontSize}px`,
+          color: FOREST,
+          lineHeight: 1.05,
+        }}
+      >
+        {model.ctaText}
+      </span>
+      {model.kind === "support" && model.unitPriceLabel ? (
+        <span
+          style={{
+            backgroundColor: CREAM,
+            border: `2.5px solid ${FOREST}`,
+            borderRadius: "999px",
+            padding: "4px 12px",
+            fontFamily: "NotoSans, Figtree",
+            fontSize: `${Math.max(16, Math.round(fontSize * 0.62))}px`,
+            fontWeight: 700,
+            color: FOREST,
+          }}
+        >
+          {model.unitPriceLabel}
+        </span>
+      ) : null}
+    </div>
+  );
+
+  const renderLinkBar = (opts: { qrSize: number; fontSize: number; py?: number }) => (
     <div
       style={{
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
-        backgroundColor: "#FF6B35",
-        border: "3px solid #111111",
-        borderRadius: "16px",
-        boxShadow: "4px 4px 0px #111111",
-        padding: "14px 18px",
-        fontFamily: "Figtree",
-        fontSize: "20px",
-        fontWeight: 700,
-        color: "#111111",
+        width: "100%",
+        backgroundColor: "#FFFFFF",
+        border: CARD_BORDER,
+        borderRadius: "24px",
+        boxShadow: CARD_SHADOW,
+        padding: `${opts.py ?? 14}px 22px`,
       }}
     >
-      <span>{`Send ${model.itemName}`}</span>
-      {model.unitPriceLabel ? <span>{model.unitPriceLabel}</span> : null}
+      <span
+        style={{
+          fontFamily: "NotoSans, Figtree",
+          fontSize: `${opts.fontSize}px`,
+          fontWeight: 700,
+          color: FOREST,
+        }}
+      >
+        {model.urlPath}
+      </span>
+      {qrUri && opts.qrSize > 0 ? (
+        <div
+          style={{
+            display: "flex",
+            padding: "6px",
+            backgroundColor: "#FFFFFF",
+            border: `2.5px solid ${FOREST}`,
+            borderRadius: "14px",
+          }}
+        >
+          <img
+            src={qrUri}
+            alt=""
+            width={opts.qrSize}
+            height={opts.qrSize}
+            style={{ width: `${opts.qrSize}px`, height: `${opts.qrSize}px` }}
+          />
+        </div>
+      ) : null}
     </div>
   );
 
   // =========================================================================
-  // 1. OG LINK PREVIEW (1200 x 630)
+  // 1. STORY CARD (1080 x 1920) — Option 1A / 2A / 3A
   // =========================================================================
-  if (format === "og") {
-    const headlineSize = getTitleFontSize(model.headline, 44);
+  if (format === "story") {
+    const headlineSize = getTitleFontSize(model.headline, 86);
     return new ImageResponse(
       (
         <div
@@ -896,142 +1137,118 @@ export async function renderTreeShareCard(params: {
             width: "100%",
             height: "100%",
             display: "flex",
-            backgroundColor: "#FFF6E5",
-            padding: "20px",
+            flexDirection: "column",
+            justifyContent: "center",
+            alignItems: "center",
+            backgroundColor: CREAM,
+            paddingTop: "250px",
+            paddingBottom: "300px",
+            paddingLeft: "48px",
+            paddingRight: "48px",
           }}
         >
           <div
             style={{
               display: "flex",
-              width: "100%",
-              height: "100%",
-              backgroundColor: "#FFF6E5",
-              border: "4px solid #111111",
-              borderRadius: "28px",
-              boxShadow: "8px 8px 0px #111111",
-              padding: "28px 34px",
+              flexDirection: "column",
+              alignItems: "center",
               justifyContent: "space-between",
-              gap: "28px",
+              width: "984px",
+              height: "100%",
+              backgroundColor: CREAM,
+              border: CARD_BORDER,
+              borderRadius: "28px",
+              boxShadow: CARD_SHADOW,
+              padding: "36px 48px",
             }}
           >
-            {/* Left Column */}
+            {/* Logo + tagline */}
+            {renderGroveLogo(52, true)}
+
+            {/* Kind-specific upper block */}
+            {model.kind === "gift" ? renderHandleChip(38, 24) : null}
+
+            {model.kind === "support" ? (
+              <div
+                style={{
+                  position: "relative",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  paddingBottom: "18px",
+                }}
+              >
+                {renderAvatarCircle(196, 4)}
+                <div
+                  style={{
+                    position: "absolute",
+                    bottom: "0px",
+                    display: "flex",
+                    backgroundColor: "#FFFFFF",
+                    border: CARD_BORDER,
+                    borderRadius: "999px",
+                    boxShadow: SMALL_SHADOW,
+                    padding: "5px 20px",
+                    fontFamily: "NotoSans, Figtree",
+                    fontSize: "24px",
+                    fontWeight: 700,
+                    color: FOREST,
+                  }}
+                >
+                  {model.ownerName}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Headline */}
+            <div
+              style={{
+                display: "flex",
+                textAlign: "center",
+                justifyContent: "center",
+                fontFamily: "Caprasimo",
+                fontSize: `${headlineSize}px`,
+                lineHeight: 1.05,
+                color: FOREST,
+                maxHeight: "196px",
+                overflow: "hidden",
+              }}
+            >
+              {model.headline}
+            </div>
+
+            {/* Fundraiser progress card */}
+            {model.kind === "fundraiser" ? renderFundraiserProgressCard(false) : null}
+
+            {/* Tree Frame */}
+            {renderTreeFrame(treeDims.w, treeDims.h)}
+
+            {/* Orange CTA button + optional handwritten note */}
             <div
               style={{
                 display: "flex",
                 flexDirection: "column",
-                justifyContent: "space-between",
-                width: "560px",
-                height: "100%",
-              }}
-            >
-              <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "12px",
-                      backgroundColor: "#12372A",
-                      borderRadius: "16px",
-                      border: "3px solid #111111",
-                      padding: "8px 16px",
-                    }}
-                  >
-                    <GroveWordmark fontSize={30} />
-                    <span
-                      style={{
-                        fontFamily: "Figtree",
-                        fontSize: "16px",
-                        fontWeight: 700,
-                        color: "#FFE27A",
-                      }}
-                    >
-                      {model.urlPath}
-                    </span>
-                  </div>
-                  {renderAvatar(64)}
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    fontFamily: "Caprasimo",
-                    fontSize: `${headlineSize}px`,
-                    lineHeight: 1.06,
-                    color: "#111111",
-                  }}
-                >
-                  {model.headline}
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    fontFamily: "Figtree",
-                    fontSize: "20px",
-                    fontWeight: 700,
-                    color: "#12372A",
-                  }}
-                >
-                  {`${model.title} · ${model.countLabel}`}
-                </div>
-              </div>
-
-              {model.kind === "fundraiser"
-                ? renderProgressBlock(18)
-                : model.kind === "support"
-                  ? renderSupportCtaGraphic()
-                  : null}
-
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  backgroundColor: model.statusBanner ? "#FFE27A" : "#FF6B35",
-                  border: "3px solid #111111",
-                  borderRadius: "16px",
-                  boxShadow: "4px 4px 0px #111111",
-                  padding: "12px 20px",
-                }}
-              >
-                <span
-                  style={{
-                    fontFamily: "Caprasimo",
-                    fontSize: "24px",
-                    color: "#111111",
-                  }}
-                >
-                  {model.ctaText.toUpperCase()}
-                </span>
-                <span
-                  style={{
-                    fontFamily: "Figtree",
-                    fontSize: "16px",
-                    fontWeight: 700,
-                    color: "#111111",
-                  }}
-                >
-                  {model.urlPath}
-                </span>
-              </div>
-            </div>
-
-            {/* Right Column: Tree Hero */}
-            <div
-              style={{
-                display: "flex",
                 alignItems: "center",
-                justifyContent: "center",
-                flex: 1,
+                gap: "12px",
+                width: "100%",
               }}
             >
-              {renderTreeCanvas(
-                model.kind === "support" ? 440 : 510,
-                model.kind === "support" ? 420 : 510,
-                model.kind === "gift"
-              )}
+              {renderOrangeButton(36, 18)}
+              {model.handwrittenNote ? (
+                <span
+                  style={{
+                    fontFamily: "Gochi Hand",
+                    fontSize: "30px",
+                    color: FOREST,
+                  }}
+                >
+                  {model.handwrittenNote}
+                </span>
+              ) : null}
             </div>
+
+            {/* Link bar with QR >= 180px */}
+            {renderLinkBar({ qrSize: 184, fontSize: 40, py: 12 })}
           </div>
         </div>
       ),
@@ -1040,13 +1257,144 @@ export async function renderTreeShareCard(params: {
   }
 
   // =========================================================================
-  // 2. SQUARE POST (1080 x 1080) & 3. STORY CARD (1080 x 1920)
+  // 2. SQUARE POST (1080 x 1080)
   // =========================================================================
-  const isStory = format === "story";
-  const headlineSize = getTitleFontSize(model.headline, isStory ? 62 : 48);
-  const treeBoxW = isStory ? 900 : model.kind === "support" ? 560 : 760;
-  const treeBoxH = isStory ? (model.kind === "support" ? 680 : 860) : model.kind === "support" ? 410 : 500;
+  if (format === "square") {
+    const headlineSize = getTitleFontSize(model.headline, 58);
+    return new ImageResponse(
+      (
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "flex",
+            backgroundColor: CREAM,
+            padding: "28px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              width: "100%",
+              height: "100%",
+              backgroundColor: CREAM,
+              border: CARD_BORDER,
+              borderRadius: "28px",
+              boxShadow: CARD_SHADOW,
+              padding: "26px 36px",
+            }}
+          >
+            {/* Header row + divider */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+                  {renderGroveLogo(38, false)}
+                  {renderKindChip(18)}
+                </div>
+                {renderHandleChip(34, 18)}
+              </div>
+              <div style={{ width: "100%", height: "3px", backgroundColor: FOREST }} />
+            </div>
 
+            {/* Headline */}
+            <div
+              style={{
+                display: "flex",
+                fontFamily: "Caprasimo",
+                fontSize: `${headlineSize}px`,
+                lineHeight: 1.05,
+                color: FOREST,
+                maxHeight: "126px",
+                overflow: "hidden",
+              }}
+            >
+              {model.headline}
+            </div>
+
+            {/* Fundraiser progress card (omitted for gift & support) */}
+            {model.kind === "fundraiser" ? renderFundraiserProgressCard(true) : null}
+
+            {/* Tree Frame */}
+            <div style={{ display: "flex", justifyContent: "center" }}>
+              {renderTreeFrame(treeDims.w, treeDims.h)}
+            </div>
+
+            {/* Button + handwritten note on left, QR on right */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "20px",
+                width: "100%",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "flex-start",
+                  gap: "8px",
+                  flex: 1,
+                }}
+              >
+                {renderOrangeButton(28, 14)}
+                {model.handwrittenNote ? (
+                  <span
+                    style={{
+                      fontFamily: "Gochi Hand",
+                      fontSize: "24px",
+                      color: FOREST,
+                      paddingLeft: "8px",
+                    }}
+                  >
+                    {model.handwrittenNote}
+                  </span>
+                ) : null}
+              </div>
+              {qrUri ? (
+                <div
+                  style={{
+                    display: "flex",
+                    padding: "8px",
+                    backgroundColor: "#FFFFFF",
+                    border: CARD_BORDER,
+                    borderRadius: "20px",
+                    boxShadow: SMALL_SHADOW,
+                  }}
+                >
+                  <img
+                    src={qrUri}
+                    alt=""
+                    width={116}
+                    height={116}
+                    style={{ width: "116px", height: "116px" }}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {/* Link bar below */}
+            {renderLinkBar({ qrSize: 0, fontSize: 28, py: 12 })}
+          </div>
+        </div>
+      ),
+      { width, height, headers: responseHeaders, fonts: fontList }
+    );
+  }
+
+  // =========================================================================
+  // 3. LINK PREVIEW / OG (1200 x 630)
+  // =========================================================================
+  const ogHeadlineSize = getTitleFontSize(model.headline, 44);
   return new ImageResponse(
     (
       <div
@@ -1054,139 +1402,74 @@ export async function renderTreeShareCard(params: {
           width: "100%",
           height: "100%",
           display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          backgroundColor: "#FFF6E5",
-          padding: isStory ? "44px 48px" : "36px 40px",
-          gap: isStory ? "24px" : "18px",
+          backgroundColor: CREAM,
+          padding: "22px",
         }}
       >
-        {/* Top Row: Grove Pill + URL + Avatar */}
         <div
           style={{
             display: "flex",
-            alignItems: "center",
+            width: "100%",
+            height: "100%",
+            backgroundColor: CREAM,
+            border: CARD_BORDER,
+            borderRadius: "26px",
+            boxShadow: CARD_SHADOW,
+            padding: "24px 28px",
             justifyContent: "space-between",
+            gap: "28px",
           }}
         >
+          {/* Left Column */}
           <div
             style={{
               display: "flex",
-              alignItems: "center",
-              gap: "14px",
-              backgroundColor: "#12372A",
-              borderRadius: "18px",
-              border: "3px solid #111111",
-              padding: "10px 20px",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              flex: 1,
+              height: "100%",
             }}
           >
-            <GroveWordmark fontSize={isStory ? 38 : 32} />
-            <span
-              style={{
-                fontFamily: "Figtree",
-                fontSize: isStory ? "22px" : "18px",
-                fontWeight: 700,
-                color: "#FFE27A",
-              }}
-            >
-              {model.urlPath}
-            </span>
-          </div>
-          {renderAvatar(isStory ? 110 : 84)}
-        </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              {renderGroveLogo(34, false)}
+              {renderKindChip(16)}
+            </div>
 
-        {/* Support Profile-First Top Block OR Standard Headline */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          <div
-            style={{
-              display: "flex",
-              fontFamily: "Caprasimo",
-              fontSize: `${headlineSize}px`,
-              lineHeight: 1.06,
-              color: "#111111",
-            }}
-          >
-            {model.headline}
-          </div>
-          <div
-            style={{
-              display: "flex",
-              fontFamily: "Figtree",
-              fontSize: isStory ? "26px" : "20px",
-              fontWeight: 700,
-              color: "#12372A",
-            }}
-          >
-            {`${truncateShareText(model.title, 36)} · ${model.countLabel}`}
-          </div>
-        </div>
-
-        {model.kind === "support" ? renderSupportCtaGraphic() : null}
-        {model.kind === "fundraiser" ? renderProgressBlock(isStory ? 24 : 20) : null}
-
-        {/* Tree Hero */}
-        <div style={{ display: "flex", justifyContent: "center" }}>
-          {renderTreeCanvas(treeBoxW, treeBoxH, model.kind === "gift")}
-        </div>
-
-        {/* Bottom CTA + QR */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "20px",
-            backgroundColor: model.statusBanner ? "#FFE27A" : "#FF6B35",
-            border: "3.5px solid #111111",
-            borderRadius: "22px",
-            boxShadow: "6px 6px 0px #111111",
-            padding: isStory ? "22px 28px" : "16px 24px",
-          }}
-        >
-          <div style={{ display: "flex", flexDirection: "column", gap: "4px", flex: 1 }}>
-            <span
-              style={{
-                fontFamily: "Caprasimo",
-                fontSize: isStory ? "42px" : "32px",
-                color: "#111111",
-                lineHeight: 1.05,
-              }}
-            >
-              {model.ctaText.toUpperCase()}
-            </span>
-            <span
-              style={{
-                fontFamily: "Figtree",
-                fontSize: isStory ? "22px" : "18px",
-                fontWeight: 700,
-                color: "#111111",
-              }}
-            >
-              {model.urlPath}
-            </span>
-          </div>
-          {qrUri ? (
             <div
               style={{
                 display: "flex",
-                padding: "6px",
-                backgroundColor: "#FFF6E5",
-                border: "2.5px solid #111111",
-                borderRadius: "14px",
+                fontFamily: "Caprasimo",
+                fontSize: `${ogHeadlineSize}px`,
+                lineHeight: 1.06,
+                color: FOREST,
+                maxHeight: "144px",
+                overflow: "hidden",
               }}
             >
-              <img
-                src={qrUri}
-                alt=""
-                width={isStory ? 112 : 88}
-                height={isStory ? 112 : 88}
-                style={{
-                  width: `${isStory ? 112 : 88}px`,
-                  height: `${isStory ? 112 : 88}px`,
-                }}
-              />
+              {model.headline}
             </div>
-          ) : null}
+
+            {model.kind === "fundraiser" ? renderFundraiserProgressCard(true) : null}
+
+            {renderOrangeButton(26, 12)}
+
+            {renderLinkBar({ qrSize: 64, fontSize: 24, py: 10 })}
+          </div>
+
+          {/* Right Column */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-end",
+              justifyContent: "space-between",
+              width: "460px",
+              height: "100%",
+            }}
+          >
+            {renderHandleChip(30, 16)}
+            {renderTreeFrame(treeDims.w, treeDims.h)}
+          </div>
         </div>
       </div>
     ),

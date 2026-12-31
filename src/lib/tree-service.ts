@@ -3,6 +3,42 @@ import { createClient } from "@/lib/supabase/server";
 import { getMaxBoxesPerGift } from "@/lib/env";
 import type { PublicGift, PublicTreePayload, PublicWallMessage, TreeRecord } from "@/lib/types";
 
+/**
+ * Resolves the public-facing owner name without ever deriving it from email.
+ * Also scrubs legacy DB display_name values that were previously auto-filled from an email prefix.
+ */
+export function resolvePublicOwnerName(params: {
+  displayName?: string | null;
+  username?: string | null;
+  email?: string | null;
+  treeTitle?: string | null;
+  treeSlug: string;
+}): string {
+  const rawDisplay = (params.displayName || "").trim();
+  const username = (params.username || "").trim();
+  const treeTitle = (params.treeTitle || "").trim();
+  const atIdx = (params.email || "").indexOf("@");
+  const emailLocal = atIdx > 0 ? params.email!.slice(0, atIdx).trim().toLowerCase() : "";
+
+  const isStaleEmailPrefix =
+    Boolean(rawDisplay) &&
+    Boolean(emailLocal) &&
+    rawDisplay.toLowerCase() === emailLocal &&
+    rawDisplay.toLowerCase() !== username.toLowerCase() &&
+    rawDisplay.toLowerCase() !== params.treeSlug.trim().toLowerCase();
+
+  if (rawDisplay && !isStaleEmailPrefix) {
+    return rawDisplay;
+  }
+  if (treeTitle) {
+    return treeTitle;
+  }
+  if (username) {
+    return username;
+  }
+  return params.treeSlug;
+}
+
 export async function getPublicTreePayload(
   slug: string
 ): Promise<PublicTreePayload | null> {
@@ -78,7 +114,7 @@ export async function getPublicTreePayload(
       .order("slot_index", { ascending: true }),
     admin
       .from("users")
-      .select("display_name, email")
+      .select("display_name, username, email")
       .eq("id", tree.owner_id)
       .maybeSingle(),
   ]);
@@ -130,10 +166,13 @@ export async function getPublicTreePayload(
         .reverse()
     : [];
 
-  const ownerDisplayName =
-    ownerRes.data?.display_name ||
-    ownerRes.data?.email?.split("@")[0] ||
-    "Grove Host";
+  const ownerDisplayName = resolvePublicOwnerName({
+    displayName: ownerRes.data?.display_name,
+    username: ownerRes.data?.username,
+    email: ownerRes.data?.email,
+    treeTitle: tree.title,
+    treeSlug: tree.slug,
+  });
 
   return {
     tree,
