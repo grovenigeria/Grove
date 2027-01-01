@@ -10,8 +10,10 @@ import {
   resolveTreeGrowth,
 } from "@/lib/growth";
 import {
+  SHARE_CARD_ACCENTS,
   buildShareCardModel,
-  renderTreeShareCard,
+  getShareCardLayoutMetrics,
+  renderShareCard,
   truncateShareText,
 } from "@/lib/share-card";
 import { resolvePublicOwnerName } from "@/lib/tree-service";
@@ -351,7 +353,8 @@ describe("Kind-aware share snapshots & privacy", () => {
     const model = buildShareCardModel(payload);
     expect(model.ownerName.endsWith("…")).toBe(true);
     expect(model.title.endsWith("…")).toBe(true);
-    expect(model.headline).toMatch(/^Support /);
+    expect(model.headline).toBe(model.title);
+    expect(model.kindUpperLabel).toBe("CREATOR SUPPORT");
   });
 
   it("shows Ended or Goal reached instead of CTA for completed/expired fundraisers", () => {
@@ -383,7 +386,7 @@ describe("Kind-aware share snapshots & privacy", () => {
     expect(reached.ctaText).toBe("Goal reached");
   });
 
-  it("renders ImageResponse for gift, support, and fundraiser across og, square, and story", async () => {
+  it("renders both templates (blocks, photo) for all 3 kinds and all 3 formats", async () => {
     const payloads: PublicTreePayload[] = [
       makePayload({ totalBoxes: 4, tree: { kind: "gift", item_name: "Gift box" } }),
       makePayload({ totalBoxes: 8, tree: { kind: "support", item_name: "Coffee", is_amounts_public: true } }),
@@ -398,28 +401,59 @@ describe("Kind-aware share snapshots & privacy", () => {
       }),
     ];
 
-    for (const p of payloads) {
-      for (const format of ["og", "square", "story"] as const) {
-        const res = await renderTreeShareCard({
-          payload: p,
-          format,
-          topGifterHandle: null,
-        });
-        expect(res.headers.get("content-type")).toContain("image/png");
-        const meta = await sharp(Buffer.from(await res.arrayBuffer())).metadata();
-        if (format === "og") {
-          expect(meta.width).toBe(1200);
-          expect(meta.height).toBe(630);
-        } else if (format === "square") {
-          expect(meta.width).toBe(1080);
-          expect(meta.height).toBe(1080);
-        } else {
-          expect(meta.width).toBe(1080);
-          expect(meta.height).toBe(1920);
+    for (const template of ["blocks", "photo"] as const) {
+      for (const p of payloads) {
+        for (const format of ["og", "square", "story"] as const) {
+          const res = await renderShareCard({
+            template,
+            accent: "forest",
+            kind: p.tree.kind,
+            format,
+            data: p,
+          });
+          expect(res.headers.get("content-type")).toContain("image/png");
+          const meta = await sharp(Buffer.from(await res.arrayBuffer())).metadata();
+          if (format === "og") {
+            expect(meta.width).toBe(1200);
+            expect(meta.height).toBe(630);
+          } else if (format === "square") {
+            expect(meta.width).toBe(1080);
+            expect(meta.height).toBe(1080);
+          } else {
+            expect(meta.width).toBe(1080);
+            expect(meta.height).toBe(1920);
+          }
         }
       }
     }
-  }, 30_000);
+  }, 60_000);
+
+  it("ensures all 5 accent palettes have readable contrast and truncates captions at 60 chars", () => {
+    const lum = (hex: string) => {
+      const n = hex.replace("#", "");
+      const [r, g, b] = [0, 2, 4].map((i) => {
+        const c = parseInt(n.slice(i, i + 2), 16) / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: string, b: string) => {
+      const l1 = lum(a);
+      const l2 = lum(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+
+    for (const acc of Object.values(SHARE_CARD_ACCENTS)) {
+      expect(contrast(acc.hex, acc.textHex)).toBeGreaterThanOrEqual(3.5);
+      expect(contrast(acc.buttonHex, acc.buttonTextHex)).toBeGreaterThanOrEqual(3.5);
+    }
+
+    const longCaption = "A".repeat(80);
+    const capModel = buildShareCardModel(makePayload(), { caption: longCaption });
+    expect(capModel.caption).not.toBeNull();
+    expect(capModel.caption!.length).toBeLessThanOrEqual(60);
+    expect(capModel.caption!.endsWith("…")).toBe(true);
+  });
 
   it("loads NotoSans-Bold.ttf containing U+20A6 (₦) and never derives public names from email", () => {
     const fontPath = path.join(process.cwd(), "src", "assets", "NotoSans-Bold.ttf");
@@ -467,20 +501,20 @@ describe("Kind-aware share snapshots & privacy", () => {
     );
     expect(supportModel.ctaText).toBe("Buy me coffee");
     expect(supportModel.unitPriceLabel).toContain("₦");
-    expect(supportModel.headline).toBe("Support Adaora");
+    expect(supportModel.headline).toBe("Adaora's Grove");
+    expect(supportModel.kindUpperLabel).toBe("CREATOR SUPPORT");
     expect(supportModel.handleChip).toBe("Adaora · @adaora");
-    expect(supportModel.handwrittenNote).toBe("every little bit counts");
     expect(supportModel.stageChipLabel).toBe("Stage 1 of 8");
     expect(supportModel.countLabel).not.toContain("Gift box");
 
     const giftModel = buildShareCardModel(
       makePayload({
         ownerDisplayName: "Zayd",
-        tree: { kind: "gift", item_name: "Gift box", is_amounts_public: false },
+        tree: { kind: "gift", title: "Zayd's Birthday", item_name: "Gift box", is_amounts_public: false },
       })
     );
-    expect(giftModel.headline).toBe("Drop a gift box for Zayd");
-    expect(giftModel.handwrittenNote).toBe("it takes a village");
+    expect(giftModel.headline).toBe("Zayd's Birthday");
+    expect(giftModel.kindUpperLabel).toBe("GIFTS & SURPRISES");
     expect(giftModel.unitPriceLabel).toBeNull();
 
     const emptyTitleFundraiser = buildShareCardModel(
@@ -491,7 +525,6 @@ describe("Kind-aware share snapshots & privacy", () => {
       })
     );
     expect(emptyTitleFundraiser.headline).toBe("Help Zayd reach the goal");
-    expect(emptyTitleFundraiser.handwrittenNote).toBeNull();
     expect(emptyTitleFundraiser.raisedOfGoalLabel).toContain("₦");
 
     // Scrubs stale email-prefix display_name and never derives public name from email
@@ -524,6 +557,91 @@ describe("Kind-aware share snapshots & privacy", () => {
     expect(scrubbedModel.headline).not.toContain("taztaz162004");
     expect(scrubbedModel.handleChip).not.toContain("taztaz162004");
   });
+
+  it("enforces band heights (33/50/17%), minimum font sizes (>= 30px) and QR sizes", () => {
+    for (const kind of ["gift", "support", "fundraiser"] as const) {
+      const storyBlocks = getShareCardLayoutMetrics("blocks", "story", kind);
+      expect(storyBlocks.headerHeight).toBe(634); // ~33% of 1920
+      expect(storyBlocks.middleHeight).toBe(960); // 50% of 1920
+      expect(storyBlocks.footerHeight).toBe(326); // ~17% of 1920
+      expect(storyBlocks.headerHeight + storyBlocks.middleHeight + storyBlocks.footerHeight).toBe(1920);
+      expect(storyBlocks.linkSize).toBeGreaterThanOrEqual(52);
+      expect(storyBlocks.buttonSize).toBeGreaterThanOrEqual(48);
+      expect(storyBlocks.kickerSize).toBeGreaterThanOrEqual(30);
+      expect(storyBlocks.captionSize).toBeGreaterThanOrEqual(30);
+      expect(storyBlocks.fundraiserPercentSize).toBeGreaterThanOrEqual(40);
+      expect(storyBlocks.descriptionSize).toBeGreaterThanOrEqual(30);
+      expect(storyBlocks.creditSize).toBeGreaterThanOrEqual(30);
+      expect(storyBlocks.qrSize).toBeGreaterThanOrEqual(160);
+
+      const sqBlocks = getShareCardLayoutMetrics("blocks", "square", kind);
+      expect(sqBlocks.headerHeight).toBe(324); // 30% of 1080
+      expect(sqBlocks.middleHeight).toBe(486); // 45% of 1080
+      expect(sqBlocks.footerHeight).toBe(270); // 25% of 1080
+      expect(sqBlocks.qrSize).toBeGreaterThanOrEqual(150);
+      expect(sqBlocks.kickerSize).toBeGreaterThanOrEqual(30);
+      expect(sqBlocks.creditSize).toBeGreaterThanOrEqual(30);
+
+      const sqPhoto = getShareCardLayoutMetrics("photo", "square", kind);
+      expect(sqPhoto.qrSize).toBeGreaterThanOrEqual(150);
+    }
+  });
+
+  it("renders blocks & photo across all formats with short/long titles and bright/dark photos", async () => {
+    const brightPng = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: { r: 255, g: 255, b: 255 } },
+    })
+      .png()
+      .toBuffer();
+    const darkPng = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: { r: 10, g: 10, b: 10 } },
+    })
+      .png()
+      .toBuffer();
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const s = String(url);
+      const buf = s.includes("bright") ? brightPng : darkPng;
+      return new Response(new Uint8Array(buf), { status: 200 });
+    });
+
+    try {
+      const cases = [
+        makePayload({
+          tree: {
+            title: "Hi",
+            cover_image_url: "https://example.com/bright.png",
+            kind: "gift",
+          },
+        }),
+        makePayload({
+          tree: {
+            title: "A Very Long Community Support Title That Should Wrap Cleanly Over Two Lines",
+            cover_image_url: "https://example.com/dark.png",
+            kind: "support",
+            card_caption: "Every coffee counts toward our studio",
+          },
+        }),
+      ];
+
+      for (const template of ["blocks", "photo"] as const) {
+        for (const p of cases) {
+          for (const format of ["og", "square", "story"] as const) {
+            const res = await renderShareCard({
+              template,
+              accent: "forest",
+              kind: p.tree.kind,
+              format,
+              data: p,
+            });
+            expect(res.headers.get("content-type")).toContain("image/png");
+          }
+        }
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  }, 60_000);
 
   it("allows only ?w=360, ?w=720 or full size on /api/trees/[slug]/share while keeping cache headers", async () => {
     const req360 = new NextRequest("http://localhost:3000/api/trees/demo/share?format=og&w=360");

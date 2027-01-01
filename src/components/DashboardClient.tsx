@@ -30,7 +30,16 @@ import { getPublicBaseUrl } from "@/lib/public-url";
 import { formatNaira } from "@/lib/security";
 import { GROWTH_STAGES, resolveTreeGrowth } from "@/lib/growth";
 import { formatTreeCountLabel, pluralize } from "@/lib/tree-config";
-import type { ItemIconId, TreeKind } from "@/lib/types";
+import {
+  SHARE_CARD_ACCENTS,
+  SHARE_CARD_TEMPLATES,
+} from "@/lib/share-card-types";
+import type {
+  ItemIconId,
+  ShareCardAccent,
+  ShareCardTemplate,
+  TreeKind,
+} from "@/lib/types";
 
 type DashboardTab = "tree" | "share" | "payouts" | "settings";
 
@@ -43,6 +52,9 @@ interface DashboardTree {
   itemName?: string;
   itemIcon?: ItemIconId;
   goalAmountKobo?: number | null;
+  cardTemplate?: ShareCardTemplate;
+  cardAccent?: ShareCardAccent;
+  cardCaption?: string | null;
   totalBoxes: number;
   giftCount: number;
   totalRaisedKobo: number;
@@ -140,7 +152,42 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copiedSnippet, setCopiedSnippet] = useState<"html" | "md" | null>(null);
   const [loadedShareThumbs, setLoadedShareThumbs] = useState<Record<string, boolean>>({});
+  const [cardTemplate, setCardTemplate] = useState<ShareCardTemplate>(
+    initialTree.cardTemplate ?? "blocks"
+  );
+  const [cardAccent, setCardAccent] = useState<ShareCardAccent>(
+    initialTree.cardAccent ?? "forest"
+  );
+  const [cardCaption, setCardCaption] = useState<string>(
+    initialTree.cardCaption ?? ""
+  );
+  const [debouncedCardPreview, setDebouncedCardPreview] = useState<{
+    template: ShareCardTemplate;
+    accent: ShareCardAccent;
+    caption: string;
+  }>({
+    template: initialTree.cardTemplate ?? "blocks",
+    accent: initialTree.cardAccent ?? "forest",
+    caption: initialTree.cardCaption ?? "",
+  });
+  const [cardPreviewLoaded, setCardPreviewLoaded] = useState(false);
+  const [cardPreviewError, setCardPreviewError] = useState(false);
+  const [savingCardStyle, setSavingCardStyle] = useState(false);
+  const [cardStyleError, setCardStyleError] = useState<string | null>(null);
   const heroCardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setCardPreviewLoaded(false);
+      setCardPreviewError(false);
+      setDebouncedCardPreview({
+        template: cardTemplate,
+        accent: cardAccent,
+        caption: cardCaption.trim(),
+      });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [cardTemplate, cardAccent, cardCaption]);
 
   useEffect(() => {
     const targetUrl = `${getPublicBaseUrl()}/${treeState.slug}`;
@@ -328,6 +375,50 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
       }
     } finally {
       setPayoutRequesting(false);
+    }
+  }
+
+  async function handleSaveShareCard() {
+    setSavingCardStyle(true);
+    setCardStyleError(null);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        tree?: {
+          card_template?: ShareCardTemplate;
+          card_accent?: ShareCardAccent;
+          card_caption?: string | null;
+        };
+      }>(`/api/trees/${treeState.slug}/owner`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          card_template: cardTemplate,
+          card_accent: cardAccent,
+          card_caption: cardCaption.trim() || null,
+        }),
+      });
+      if (!res.ok) {
+        setCardStyleError(res.error.message || "Could not save share card style.");
+        toastApiError(showToast, res.error, "Could not save share card style.");
+      } else {
+        const savedTpl = res.data.tree?.card_template ?? cardTemplate;
+        const savedAcc = res.data.tree?.card_accent ?? cardAccent;
+        const savedCap = res.data.tree?.card_caption ?? (cardCaption.trim() || null);
+        setCardTemplate(savedTpl);
+        setCardAccent(savedAcc);
+        setCardCaption(savedCap ?? "");
+        setTreeState((prev) => ({
+          ...prev,
+          cardTemplate: savedTpl,
+          cardAccent: savedAcc,
+          cardCaption: savedCap,
+        }));
+        setLoadedShareThumbs({});
+        showToast("Share card style saved!", "success");
+      }
+    } finally {
+      setSavingCardStyle(false);
     }
   }
 
@@ -797,6 +888,173 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
           </button>
         </section>
 
+        {/* Share Card Style Customizer + Live Story Preview */}
+        <section className={`${PRIMARY_CARD} space-y-5 p-5 sm:p-6`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-2xl text-[#12372A]">Share card</h2>
+              <p className="mt-0.5 text-xs text-[#111]/65">
+                Pick a template, accent colour, and optional caption for your share cards.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={savingCardStyle}
+              onClick={() => void handleSaveShareCard()}
+              className={`${BTN_PRIMARY} px-4 text-xs`}
+            >
+              {savingCardStyle ? "Saving..." : "Save share card"}
+            </button>
+          </div>
+
+          {cardStyleError && (
+            <div
+              role="alert"
+              className="rounded-[12px] border-[1.5px] border-[#DC2626] bg-[#FEF2F2] px-4 py-2.5 text-xs font-bold text-[#991B1B]"
+            >
+              {cardStyleError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_220px]">
+            <div className="min-w-0 space-y-5">
+              {/* Template Picker */}
+              <div className="space-y-2">
+                <span className="block text-xs font-bold uppercase tracking-wide text-[#111]/70">
+                  Template
+                </span>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {SHARE_CARD_TEMPLATES.map((tpl) => {
+                    const selected = cardTemplate === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => setCardTemplate(tpl.id)}
+                        className={`flex items-start gap-3 rounded-[14px] border-[2px] p-3 text-left transition-all cursor-pointer ${
+                          selected
+                            ? "border-[#12372A] bg-[#FFF5E1] shadow-[3px_3px_0_#12372A]"
+                            : "border-[#111]/25 bg-white hover:border-[#111]/50"
+                        }`}
+                      >
+                        <div
+                          aria-hidden="true"
+                          className="flex h-14 w-10 shrink-0 flex-col overflow-hidden rounded-[6px] border border-[#111]"
+                        >
+                          {tpl.id === "blocks" ? (
+                            <>
+                              <div className="h-4 w-full bg-[#12372A]" />
+                              <div className="flex-1 bg-[#FFF5E1]" />
+                              <div className="h-3 w-full bg-[#FF6B35]" />
+                            </>
+                          ) : (
+                            <>
+                              <div className="flex-1 bg-[#7BD389]" />
+                              <div className="h-6 w-full bg-[#12372A]" />
+                            </>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-[#12372A]">{tpl.label}</div>
+                          <div className="mt-0.5 text-xs text-[#111]/70">
+                            {tpl.description}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Accent Colour Swatches */}
+              <div className="space-y-2">
+                <span className="block text-xs font-bold uppercase tracking-wide text-[#111]/70">
+                  Accent colour
+                </span>
+                <div className="flex flex-wrap gap-2.5">
+                  {(Object.keys(SHARE_CARD_ACCENTS) as ShareCardAccent[]).map((key) => {
+                    const acc = SHARE_CARD_ACCENTS[key];
+                    const selected = cardAccent === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-label={`Select ${acc.label} accent`}
+                        aria-pressed={selected}
+                        onClick={() => setCardAccent(key)}
+                        className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border-[2px] px-3.5 text-xs font-bold transition-all cursor-pointer ${
+                          selected
+                            ? "border-[#111] bg-[#FFF5E1] shadow-[2px_2px_0_#111]"
+                            : "border-[#111]/25 bg-white hover:border-[#111]/50"
+                        }`}
+                      >
+                        <span
+                          className="h-4 w-4 rounded-full border border-[#111]"
+                          style={{ backgroundColor: acc.hex }}
+                        />
+                        <span>{acc.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Caption Input */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wide text-[#111]/70">
+                  <label htmlFor="share-card-caption">Caption (optional)</label>
+                  <span className="tabular-nums">{cardCaption.length}/60</span>
+                </div>
+                <input
+                  id="share-card-caption"
+                  type="text"
+                  maxLength={60}
+                  value={cardCaption}
+                  onChange={(e) => setCardCaption(e.target.value)}
+                  placeholder="Short line under the headline..."
+                  className="w-full rounded-[12px] border-[2px] border-[#111] bg-[#FFF6E5]/40 px-3.5 py-2.5 text-sm font-medium text-[#111] focus:outline-none focus:ring-2 focus:ring-[#12372A]"
+                />
+              </div>
+            </div>
+
+            {/* Live Story Preview */}
+            <div className="flex flex-col items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#111]/65">
+                Live Story Preview
+              </span>
+              <div className="relative aspect-[9/16] w-[200px] overflow-hidden rounded-[14px] border-[2px] border-[#111] bg-[#FFF5E1] shadow-[3px_3px_0_#111]">
+                {!cardPreviewLoaded && !cardPreviewError && (
+                  <Skeleton
+                    variant="block"
+                    className="absolute inset-0 h-full w-full rounded-none border-0"
+                  />
+                )}
+                {cardPreviewError ? (
+                  <div className="flex h-full items-center justify-center p-4 text-center text-xs font-bold text-[#991B1B]">
+                    Could not load preview.
+                  </div>
+                ) : (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={`/api/trees/${treeState.slug}/share?format=story&w=360&template=${debouncedCardPreview.template}&accent=${debouncedCardPreview.accent}&caption=${encodeURIComponent(
+                      debouncedCardPreview.caption
+                    )}&v=${encodeURIComponent(`${treeState.title}-${stage.stageNumber}`)}`}
+                    alt="Live Story card preview"
+                    onLoad={() => setCardPreviewLoaded(true)}
+                    onError={() => {
+                      setCardPreviewLoaded(true);
+                      setCardPreviewError(true);
+                    }}
+                    className={`h-full w-full object-cover transition-opacity duration-200 ${
+                      cardPreviewLoaded ? "opacity-100" : "opacity-0"
+                    }`}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Share Card Previews (lazy-loaded thumbnails with skeletons) */}
         <section className={`${SECONDARY_CARD} space-y-4 p-5 sm:p-6`}>
           <div>
@@ -824,7 +1082,9 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
               },
             ].map((card) => {
               const cacheBust = encodeURIComponent(
-                `${treeState.title}-${treeState.totalBoxes}-${treeKind}-${stage.stageNumber}`
+                `${treeState.title}-${treeState.totalBoxes}-${treeKind}-${stage.stageNumber}-${
+                  treeState.cardTemplate ?? "blocks"
+                }-${treeState.cardAccent ?? "forest"}-${treeState.cardCaption ?? ""}`
               );
               const thumbSrc = `/api/trees/${treeState.slug}/share?format=${card.format}&w=360&v=${cacheBust}`;
               const downloadSrc = `/api/trees/${treeState.slug}/share?format=${card.format}&v=${cacheBust}`;

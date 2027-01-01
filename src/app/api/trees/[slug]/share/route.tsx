@@ -3,11 +3,17 @@ import sharp from "sharp";
 import { getPublicTreePayload } from "@/lib/tree-service";
 import { DEMO_TREE_PAYLOAD } from "@/lib/demo-data";
 import {
+  SHARE_CARD_ACCENTS,
   renderGenericGroveShareCard,
   renderTreeShareCard,
   type ShareCardFormat,
 } from "@/lib/share-card";
-import type { PublicGift, PublicTreePayload } from "@/lib/types";
+import type {
+  PublicGift,
+  PublicTreePayload,
+  ShareCardAccent,
+  ShareCardTemplate,
+} from "@/lib/types";
 
 function buildSimulatedDemoPayload(
   base: PublicTreePayload,
@@ -92,10 +98,25 @@ export async function GET(
     payload = buildSimulatedDemoPayload(payload, parsedBoxes);
   }
 
+  const tplParam = req.nextUrl.searchParams.get("template");
+  const templateOverride: ShareCardTemplate | null =
+    tplParam === "blocks" || tplParam === "photo" ? tplParam : null;
+  const accentParam = req.nextUrl.searchParams.get("accent");
+  const accentOverride: ShareCardAccent | null =
+    accentParam && accentParam in SHARE_CARD_ACCENTS
+      ? (accentParam as ShareCardAccent)
+      : null;
+  const captionParam = req.nextUrl.searchParams.get("caption");
+  const captionOverride =
+    captionParam !== null ? captionParam.slice(0, 60) : undefined;
+
   const imgRes = await renderTreeShareCard({
     payload,
     format,
     topGifterHandle,
+    templateOverride,
+    accentOverride,
+    captionOverride,
   });
 
   const wRaw = req.nextUrl.searchParams.get("w");

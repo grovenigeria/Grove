@@ -40,6 +40,9 @@ const patchTreeSchema = z
     avatar_url: z.string().url().max(500).nullable().optional(),
     is_amounts_public: z.boolean().optional(),
     show_on_leaderboard: z.boolean().optional(),
+    card_template: z.enum(["blocks", "photo"]).optional(),
+    card_accent: z.enum(["forest", "tangerine", "plum", "ocean", "charcoal"]).optional(),
+    card_caption: z.string().max(60).nullable().optional(),
     is_active: z.boolean().optional(),
     goal_amount_kobo: z.number().int().min(100000).nullable().optional(),
     max_boxes_per_gift: z.number().int().min(1).optional(),
@@ -333,6 +336,17 @@ export async function PATCH(
   }
   if (typeof data.show_on_leaderboard === "boolean") {
     updateFields.show_on_leaderboard = data.show_on_leaderboard;
+  }
+  if (data.card_template !== undefined) {
+    updateFields.card_template = data.card_template;
+  }
+  if (data.card_accent !== undefined) {
+    updateFields.card_accent = data.card_accent;
+  }
+  if (data.card_caption !== undefined) {
+    updateFields.card_caption = data.card_caption
+      ? sanitizeUserText(data.card_caption, 60)
+      : null;
   }
   if (typeof data.is_active === "boolean") {
     updateFields.is_active = data.is_active;

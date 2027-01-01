@@ -95,7 +95,9 @@ async function DashboardContent() {
 
   const { data: trees } = await admin
     .from("trees")
-    .select("id, slug, title, theme, kind, item_name, item_icon, goal_amount_kobo, created_at")
+    .select(
+      "id, slug, title, theme, kind, item_name, item_icon, goal_amount_kobo, card_template, card_accent, card_caption, created_at"
+    )
     .eq("owner_id", user.id)
     .eq("is_active", true)
     .is("deleted_at", null)
@@ -178,6 +180,9 @@ async function DashboardContent() {
           itemName: activeTree.item_name ?? "Gift box",
           itemIcon: activeTree.item_icon ?? "gift",
           goalAmountKobo: activeTree.goal_amount_kobo ?? null,
+          cardTemplate: activeTree.card_template ?? "blocks",
+          cardAccent: activeTree.card_accent ?? "forest",
+          cardCaption: activeTree.card_caption ?? null,
           totalBoxes,
           giftCount: gifts.length,
           totalRaisedKobo,

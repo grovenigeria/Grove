@@ -29,6 +29,9 @@ function resetDbTree() {
     show_on_leaderboard: true,
     show_public_wall: false,
     show_goal_progress: false,
+    card_template: "blocks",
+    card_accent: "forest",
+    card_caption: null,
     cover_image_url: null,
     avatar_url: null,
     is_active: true,
@@ -149,6 +152,9 @@ describe("Tree Settings round-trip persistence", () => {
       show_on_leaderboard: false,
       show_public_wall: true,
       show_goal_progress: true,
+      card_template: "photo",
+      card_accent: "plum",
+      card_caption: "Every little bit helps us launch!",
     };
 
     const patchRes = await PATCH(

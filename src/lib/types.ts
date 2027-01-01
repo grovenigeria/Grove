@@ -9,6 +9,8 @@ export type TreeThemeId =
 export type TreeMode = "boxes" | "tiers";
 
 export type TreeKind = "gift" | "support" | "fundraiser";
+export type ShareCardTemplate = "blocks" | "photo";
+export type ShareCardAccent = "forest" | "tangerine" | "plum" | "ocean" | "charcoal";
 export type ItemIconId =
   | "gift"
   | "coffee"
@@ -93,6 +95,9 @@ export interface TreeRecord {
   goal_amount_kobo: number | null;
   is_amounts_public: boolean;
   show_on_leaderboard?: boolean;
+  card_template?: ShareCardTemplate;
+  card_accent?: ShareCardAccent;
+  card_caption?: string | null;
   is_active: boolean;
   is_frozen?: boolean;
   deleted_at?: string | null;
