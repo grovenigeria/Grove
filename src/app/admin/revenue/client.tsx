@@ -59,6 +59,26 @@ export default function AdminRevenuePage() {
     }
   }
 
+  async function handleRecheckGift(g: GiftRow) {
+    setBusyId(g.id);
+    const res = (await runAction({
+      action: "recheck_gift",
+      giftId: g.id,
+    })) as { ok?: boolean; status?: string; error?: string } | null;
+    setBusyId(null);
+    if (!res || res.ok === false || res.error) {
+      showToast(res?.error || "Could not re-check payment.", "error");
+      return;
+    }
+    if (res.status === "confirmed") {
+      showToast("Payment confirmed!", "success");
+    } else if (res.status === "underpaid") {
+      showToast("Underpayment detected — flagged in Needs Review.", "info");
+    } else {
+      showToast("Still awaiting confirmation.", "info");
+    }
+  }
+
   async function handleConfirmRefund() {
     if (!refundTarget || refundReason.trim().length < 3) return;
     setBusyId(refundTarget.id);
@@ -157,7 +177,7 @@ export default function AdminRevenuePage() {
               s === "confirmed" ? "success" : s === "pending" ? "warning" : "danger"
             }
           >
-            {s}
+            {s === "pending" ? "Awaiting confirmation" : s}
           </StatusChip>
         );
       },
@@ -170,6 +190,17 @@ export default function AdminRevenuePage() {
         const g = row.original;
         return (
           <div className="flex items-center gap-1.5">
+            {g.status === "pending" && (
+              <AdminButton
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busyId === g.id}
+                onClick={() => void handleRecheckGift(g)}
+              >
+                {busyId === g.id ? "Checking..." : "Re-check now"}
+              </AdminButton>
+            )}
             <AdminButton
               type="button"
               size="sm"
@@ -269,7 +300,7 @@ export default function AdminRevenuePage() {
                           : "danger"
                     }
                   >
-                    {g.status}
+                    {g.status === "pending" ? "Awaiting confirmation" : g.status}
                   </StatusChip>
                 </div>
 

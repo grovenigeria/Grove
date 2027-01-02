@@ -17,6 +17,7 @@ type VaGiftRow = {
   currency: string;
   ip_hash: string | null;
   va_expires_at?: string | null;
+  created_at?: string;
 };
 
 let giftsByRef: Record<string, VaGiftRow> = {};
@@ -106,6 +107,7 @@ vi.mock("@/lib/email", () => ({
 import { createVelvPayVirtualAccount } from "@/lib/payments/velvpay";
 import { GET as giftStatusGet } from "@/app/api/gifts/status/route";
 import { POST as velvpayWebhookPost } from "@/app/api/webhooks/velvpay/route";
+import { logStructured } from "@/lib/logger";
 
 describe("VelvPay dynamic virtual account flow", () => {
   const originalEnv = { ...process.env };
@@ -319,5 +321,120 @@ describe("VelvPay dynamic virtual account flow", () => {
     );
     expect((await dupRes.json()).duplicate).toBe(true);
     expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs and returns 401 when webhook bearer token is wrong", async () => {
+    const res = await velvpayWebhookPost(
+      new NextRequest("http://localhost:3000/api/webhooks/velvpay", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer wrong_secret",
+        },
+        body: JSON.stringify({ event: "charge.success", data: { reference: "grv_1" } }),
+      })
+    );
+    expect(res.status).toBe(401);
+    expect(logStructured).toHaveBeenCalledWith(
+      "warn",
+      "velvpay.webhook.auth_failed",
+      expect.objectContaining({ hasBearer: true })
+    );
+  });
+
+  it("confirms pending gift via poll-verify after 20s and manual ?check=1 using velv_transaction_id without double-crediting", async () => {
+    giftsByRef["grv_poll_1"] = {
+      id: "g_poll_1",
+      tree_id: "t1",
+      payment_ref: "grv_poll_1",
+      velv_reference: "velv_poll_1",
+      velv_transaction_id: "tx_poll_999",
+      status: "pending",
+      amount_kobo: 100000,
+      charge_kobo: 104000,
+      currency: "NGN",
+      ip_hash: "h_1",
+      va_expires_at: new Date(Date.now() + 600_000).toISOString(),
+      created_at: new Date(Date.now() - 30_000).toISOString(),
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: "success",
+        data: { status: "00", amount: 104000, currency: "NGN" },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mockRpc.mockResolvedValue({ data: [{ id: "g_poll_1" }], error: null });
+
+    const pollRes = await giftStatusGet(
+      new NextRequest("http://localhost:3000/api/gifts/status?ref=grv_poll_1", {
+        headers: { "x-forwarded-for": "198.51.100.10" },
+      })
+    );
+    expect(pollRes.status).toBe(200);
+    const pollBody = await pollRes.json();
+    expect(pollBody.status).toBe("confirmed");
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("transaction_id=tx_poll_999"),
+      expect.any(Object)
+    );
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+
+    // Repeated ?check=1 after confirmation does not double-credit
+    giftsByRef["grv_poll_1"].status = "confirmed";
+    const repeatRes = await giftStatusGet(
+      new NextRequest("http://localhost:3000/api/gifts/status?ref=grv_poll_1&check=1", {
+        headers: { "x-forwarded-for": "198.51.100.10" },
+      })
+    );
+    expect((await repeatRes.json()).status).toBe("confirmed");
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles ?check=1 manual verify rate-limit and does not auto-confirm underpayments", async () => {
+    giftsByRef["grv_under_manual"] = {
+      id: "g_under_manual",
+      tree_id: "t1",
+      payment_ref: "grv_under_manual",
+      velv_reference: "velv_under_manual",
+      velv_transaction_id: "tx_under_888",
+      status: "pending",
+      amount_kobo: 100000,
+      charge_kobo: 104000,
+      currency: "NGN",
+      ip_hash: "h_1",
+      va_expires_at: new Date(Date.now() + 600_000).toISOString(),
+      created_at: new Date(Date.now() - 5_000).toISOString(),
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: "success",
+        data: { status: "00", amount: 50000, currency: "NGN" },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const checkRes = await giftStatusGet(
+      new NextRequest("http://localhost:3000/api/gifts/status?ref=grv_under_manual&check=1", {
+        headers: { "x-forwarded-for": "198.51.100.11" },
+      })
+    );
+    expect(checkRes.status).toBe(200);
+    expect((await checkRes.json()).status).toBe("underpaid");
+    expect(mockRpc).not.toHaveBeenCalled();
+
+    // Second immediate click within 10s is rate-limited
+    const secondRes = await giftStatusGet(
+      new NextRequest("http://localhost:3000/api/gifts/status?ref=grv_under_manual&check=1", {
+        headers: { "x-forwarded-for": "198.51.100.11" },
+      })
+    );
+    const secondBody = await secondRes.json();
+    expect(secondBody.status).toBe("pending");
+    expect(secondBody.rateLimited).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

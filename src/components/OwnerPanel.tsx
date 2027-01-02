@@ -138,6 +138,7 @@ export function OwnerPanel({
   const [savingBank, setSavingBank] = useState(false);
   const [bankError, setBankError] = useState<string | null>(null);
   const [resolvingBank, setResolvingBank] = useState(false);
+  const [recheckingGiftId, setRecheckingGiftId] = useState<string | null>(null);
 
   const knownConfirmedGiftIdsRef = useRef<Set<string> | null>(null);
   const bankSummaryRef = useRef<OwnerBankSummary>({
@@ -626,6 +627,39 @@ export function OwnerPanel({
         : prev
     );
     showToast("Could not update supporters wall.", "error");
+  }
+
+  async function handleRecheckGift(giftId: string) {
+    if (recheckingGiftId) return;
+    setRecheckingGiftId(giftId);
+    try {
+      const res = await fetch(`/api/trees/${slug}/owner`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "recheck_gift", giftId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(json.error || "Could not re-check payment.", "error");
+        return;
+      }
+      if (json.status === "confirmed") {
+        showToast("Payment confirmed! Balance updated.", "success");
+        await fetchOwnerData({ silent: true, notifyNewGift: false });
+        onVisibilityChanged();
+      } else if (json.status === "underpaid") {
+        showToast("Underpayment detected — flagged for review.", "info");
+      } else if (json.status === "failed" || json.status === "expired") {
+        showToast("This transfer expired or failed.", "info");
+        await fetchOwnerData({ silent: true, notifyNewGift: false });
+      } else {
+        showToast("Still awaiting bank confirmation.", "info");
+      }
+    } catch {
+      showToast("Could not re-check payment.", "error");
+    } finally {
+      setRecheckingGiftId(null);
+    }
   }
 
   function handleExportGiftsCsv() {
@@ -1373,9 +1407,15 @@ export function OwnerPanel({
                           <span className="truncate text-sm font-bold text-[#111]">
                             {g.is_anonymous ? "Anonymous" : g.giver_name}
                           </span>
-                          <span className="text-xs font-bold tabular-nums text-[#12372A]">
-                            You receive {formatNaira(youReceive)}
-                          </span>
+                          {g.status === "pending" ? (
+                            <span className="rounded-full border border-[#111] bg-[#FFE27A] px-2 py-0.5 text-[11px] font-bold text-[#111]">
+                              Awaiting confirmation
+                            </span>
+                          ) : (
+                            <span className="text-xs font-bold tabular-nums text-[#12372A]">
+                              You receive {formatNaira(youReceive)}
+                            </span>
+                          )}
                           <span className="font-body tabular-nums text-[11px] text-[#111]/55">
                             · Giver paid {formatNaira(paid)} ·{" "}
                             {new Date(g.created_at).toLocaleDateString()}
@@ -1391,6 +1431,16 @@ export function OwnerPanel({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {g.status === "pending" && (
+                        <button
+                          type="button"
+                          disabled={recheckingGiftId === g.id}
+                          onClick={() => void handleRecheckGift(g.id)}
+                          className={`${BTN_SECONDARY} min-h-[36px] px-3 text-xs`}
+                        >
+                          {recheckingGiftId === g.id ? "Checking..." : "Re-check now"}
+                        </button>
+                      )}
                       {g.is_public_supporter && g.message && (
                         <button
                           type="button"

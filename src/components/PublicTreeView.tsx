@@ -751,6 +751,7 @@ export function PublicTreeView({
         onClose={() => setIsDropOpen(false)}
         treeSlug={tree.slug}
         treeId={tree.id}
+        recipientName={ownerDisplayName || tree.title}
         kind={tree.kind}
         mode={tree.mode}
         boxPriceKobo={tree.box_price_kobo}

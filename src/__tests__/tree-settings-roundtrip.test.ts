@@ -125,6 +125,9 @@ vi.mock("@/lib/supabase/admin", () => ({
             eq: () => ({
               order: async () => ({ data: [], error: null }),
             }),
+            in: () => ({
+              order: async () => ({ data: [], error: null }),
+            }),
             order: async () => ({ data: [], error: null }),
           }),
         }),

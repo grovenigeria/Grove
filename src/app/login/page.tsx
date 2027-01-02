@@ -9,6 +9,7 @@ import { Logo } from "@/components/Logo";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { logAuthRedirectDecision } from "@/lib/auth-session";
 import { PasswordInput } from "@/components/ui/password-input";
+import { ButtonSpinner } from "@/components/ui/skeleton";
 import { createClient } from "@/lib/supabase/client";
 import {
   isUserEmailConfirmed,
@@ -29,6 +30,7 @@ function LoginForm() {
   const [verifyFlow, setVerifyFlow] = useState<"none" | "signup" | "email">("none");
   const [otpCode, setOtpCode] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
   const verifyingRef = useRef(false);
 
   const [isSignUp, setIsSignUp] = useState(wantsSignUp);
@@ -78,7 +80,9 @@ function LoginForm() {
   const verifyCode = useCallback(
     async (rawTokenValue: string) => {
       const tokenValue = sanitizeOtpCode(rawTokenValue);
-      if (tokenValue.length !== 6 || verifyingRef.current || verifyFlow === "none") return;
+      if (tokenValue.length !== 6 || verifyingRef.current || submitting || verifyFlow === "none") {
+        return;
+      }
 
       const supabase = createClient();
       if (!supabase) {
@@ -87,9 +91,10 @@ function LoginForm() {
       }
 
       verifyingRef.current = true;
+      setSubmitting(true);
       setError(null);
       setMessage(null);
-      setLoading(true);
+      let succeeded = false;
       try {
         const guardRes = await fetch("/api/auth/guard", {
           method: "POST",
@@ -112,11 +117,38 @@ function LoginForm() {
         });
 
         if (verifyErr) {
+          const msgLower = (verifyErr.message ?? "").toLowerCase();
+          const codeLower = ((verifyErr as { code?: string }).code ?? "").toLowerCase();
+          const looksExpiredOrUsed =
+            codeLower.includes("expired") ||
+            msgLower.includes("expired") ||
+            msgLower.includes("used");
+
+          if (looksExpiredOrUsed) {
+            const { data: sessionData } = await supabase.auth.getSession().catch(() => ({
+              data: { session: null },
+            }));
+            if (sessionData?.session) {
+              succeeded = true;
+              if (verifyFlow === "signup" && username.trim().length >= 3) {
+                await fetch("/api/auth/username", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ username: username.trim().toLowerCase() }),
+                }).catch(() => {});
+              }
+              router.replace(redirectTo);
+              router.refresh();
+              return;
+            }
+          }
+
           setFailureCount((c) => c + 1);
           setError(mapOtpError(verifyErr, IS_DEV));
           return;
         }
 
+        succeeded = true;
         if (verifyFlow === "signup" && username.trim().length >= 3) {
           await fetch("/api/auth/username", {
             method: "POST",
@@ -125,14 +157,18 @@ function LoginForm() {
           }).catch(() => {});
         }
 
-        router.push(redirectTo);
+        router.replace(redirectTo);
         router.refresh();
+      } catch {
+        setError("Network error. Please try again.");
       } finally {
-        verifyingRef.current = false;
-        setLoading(false);
+        if (!succeeded) {
+          verifyingRef.current = false;
+          setSubmitting(false);
+        }
       }
     },
-    [email, failureCount, redirectTo, router, username, verifyFlow]
+    [email, failureCount, redirectTo, router, submitting, username, verifyFlow]
   );
 
   async function handleResendCode() {
@@ -451,6 +487,7 @@ function LoginForm() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (submitting || verifyingRef.current) return;
               void verifyCode(otpCode);
             }}
             className="mt-5 space-y-4"
@@ -463,12 +500,18 @@ function LoginForm() {
                 id="otp-code"
                 type="text"
                 autoFocus
-                disabled={loading}
+                disabled={submitting || loading}
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
                 value={otpCode}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (submitting || verifyingRef.current)) {
+                    e.preventDefault();
+                  }
+                }}
                 onChange={(e) => {
+                  if (submitting || verifyingRef.current) return;
                   const digits = sanitizeOtpCode(e.target.value);
                   setOtpCode(digits);
                   if (digits.length === 6) {
@@ -476,6 +519,10 @@ function LoginForm() {
                   }
                 }}
                 onPaste={(e) => {
+                  if (submitting || verifyingRef.current) {
+                    e.preventDefault();
+                    return;
+                  }
                   const pasted = sanitizeOtpCode(e.clipboardData.getData("text"));
                   if (pasted) {
                     e.preventDefault();
@@ -506,16 +553,23 @@ function LoginForm() {
 
             <button
               type="submit"
-              disabled={loading || otpCode.length !== 6}
-              className="nb-btn flex min-h-[52px] w-full items-center justify-center bg-[#FF6B35] px-5 py-3 text-base font-bold text-[#111] disabled:opacity-60"
+              disabled={submitting || loading || otpCode.length !== 6}
+              className="nb-btn flex min-h-[52px] w-full items-center justify-center gap-2 bg-[#FF6B35] px-5 py-3 text-base font-bold text-[#111] disabled:opacity-60"
             >
-              {loading ? "Verifying..." : "Verify & Continue"}
+              {submitting ? (
+                <>
+                  <ButtonSpinner />
+                  <span>Verifying...</span>
+                </>
+              ) : (
+                <span>Verify &amp; Continue</span>
+              )}
             </button>
 
             <div className="flex items-center justify-between text-xs font-bold">
               <button
                 type="button"
-                disabled={resendCooldown > 0 || loading}
+                disabled={resendCooldown > 0 || submitting || loading}
                 onClick={() => void handleResendCode()}
                 className="underline disabled:no-underline disabled:opacity-50"
               >
@@ -523,13 +577,15 @@ function LoginForm() {
               </button>
               <button
                 type="button"
+                disabled={submitting}
                 onClick={() => {
+                  if (submitting) return;
                   setVerifyFlow("none");
                   setOtpCode("");
                   setError(null);
                   setMessage(null);
                 }}
-                className="underline"
+                className="underline disabled:opacity-50"
               >
                 Use a different email
               </button>

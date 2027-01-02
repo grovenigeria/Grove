@@ -277,6 +277,7 @@ describe("Fundraiser deadline blocking server-side", () => {
       data: {
         id: "gift-pre-deadline",
         tree_id: "11111111-1111-4111-8111-111111111111",
+        payment_ref: "grv_pre_deadline",
         status: "pending",
         amount_kobo: 100000,
         charge_kobo: 104000,
@@ -306,7 +307,7 @@ describe("Fundraiser deadline blocking server-side", () => {
       new NextRequest("http://localhost:3000/api/gifts/status?ref=grv_pre_deadline")
     );
     expect(statusRes.status).toBe(200);
-    expect(await statusRes.json()).toEqual({ status: "confirmed" });
+    expect((await statusRes.json()).status).toBe("confirmed");
   });
 });
 

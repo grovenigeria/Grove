@@ -7,6 +7,8 @@ import { sendPayoutPaidEmail, sendPayoutRejectedEmail } from "@/lib/email";
 import { verifySameOrigin } from "@/lib/csrf";
 import { logAuditEvent, logStructured } from "@/lib/logger";
 import { resolveReconciliationIssuesForGift } from "@/lib/reconciliation";
+import { verifyAndConfirmGift } from "@/lib/gift-verify";
+import { rateLimitSliding } from "@/lib/rate-limit";
 import {
   restoreTreeAsAdmin,
   setTreeFrozenAsAdmin,
@@ -84,6 +86,10 @@ const adminActionSchema = z.discriminatedUnion("action", [
     action: z.literal("refund_gift"),
     giftId: z.string().uuid(),
     reason: z.string().min(3).max(200),
+  }),
+  z.object({
+    action: z.literal("recheck_gift"),
+    giftId: z.string().uuid(),
   }),
   z.object({
     action: z.literal("resolve_report"),
@@ -554,6 +560,38 @@ export async function PATCH(req: NextRequest) {
       slug: result.slug,
       title: result.title,
       endedOtherTitle: result.endedOtherTitle ?? null,
+    });
+  }
+
+  if (body.action === "recheck_gift") {
+    const { data: giftRow } = await admin
+      .from("gifts")
+      .select(
+        "id, tree_id, payment_ref, velv_reference, velv_transaction_id, status, amount_kobo, charge_kobo, ip_hash"
+      )
+      .eq("id", body.giftId)
+      .maybeSingle();
+    if (!giftRow) {
+      return NextResponse.json({ error: "Gift not found" }, { status: 404 });
+    }
+    const rl = await rateLimitSliding(`gifts:velv_verify:${giftRow.id}`, 1, 10);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Please wait a few seconds before checking again." },
+        { status: 429 }
+      );
+    }
+    const outcome = await verifyAndConfirmGift({
+      admin,
+      gift: giftRow,
+      ip: ctx.ip,
+      auditAction: "gift_rechecked_admin",
+      auditPath: "/api/admin",
+    });
+    return NextResponse.json({
+      ok: true,
+      verified: outcome.verified,
+      status: outcome.status,
     });
   }
 

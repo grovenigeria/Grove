@@ -16,11 +16,18 @@ import { computeOwnerAvailableBalanceKobo, getGiftOwnerReceivesKobo } from "@/li
 import { isBlockedSlugOrTitle } from "@/lib/blocklist";
 import { verifySameOrigin } from "@/lib/csrf";
 import { logAuditEvent } from "@/lib/logger";
+import { verifyAndConfirmGift } from "@/lib/gift-verify";
+import { rateLimitSliding } from "@/lib/rate-limit";
 
 const patchTreeSchema = z
   .object({
     action: z
-      .enum(["update_tree", "toggle_gift_hidden", "toggle_wall_approved"])
+      .enum([
+        "update_tree",
+        "toggle_gift_hidden",
+        "toggle_wall_approved",
+        "recheck_gift",
+      ])
       .default("update_tree"),
     display_name: z.string().max(40).nullable().optional(),
     title: z.string().min(3).max(60).optional(),
@@ -95,7 +102,7 @@ export async function GET(
       .from("gifts")
       .select("*")
       .eq("tree_id", tree.id)
-      .eq("status", "confirmed")
+      .in("status", ["confirmed", "pending"])
       .order("created_at", { ascending: false }),
     admin
       .from("payouts")
@@ -116,12 +123,19 @@ export async function GET(
   ]);
 
   const gifts = giftsRes.data ?? [];
-  const totalRaisedKobo = gifts.reduce(
+  const confirmedGifts = gifts.filter((g) => g.status === "confirmed");
+  const totalRaisedKobo = confirmedGifts.reduce(
     (acc, g) => acc + getGiftOwnerReceivesKobo(g),
     0
   );
-  const totalFeesKobo = gifts.reduce((acc, g) => acc + Number(g.fee_kobo || 0), 0);
-  const totalBoxes = gifts.reduce((acc, g) => acc + Number(g.quantity || 1), 0);
+  const totalFeesKobo = confirmedGifts.reduce(
+    (acc, g) => acc + Number(g.fee_kobo || 0),
+    0
+  );
+  const totalBoxes = confirmedGifts.reduce(
+    (acc, g) => acc + Number(g.quantity || 1),
+    0
+  );
 
   const payouts = payoutsRes.data ?? [];
   const ledgerRows = ledgerRes.data ?? [];
@@ -137,7 +151,7 @@ export async function GET(
             return sum;
           }, 0)
         )
-      : computeOwnerAvailableBalanceKobo(gifts, payouts);
+      : computeOwnerAvailableBalanceKobo(confirmedGifts, payouts);
 
   return NextResponse.json({
     tree,
@@ -150,7 +164,7 @@ export async function GET(
       totalFeesKobo,
       availableBalanceKobo,
       totalBoxes,
-      giftCount: gifts.length,
+      giftCount: confirmedGifts.length,
       minPayoutKobo: getMinPayoutKobo(),
       minUnitPriceKobo: getMinUnitPriceKobo(),
       maxUnitPriceKobo: getMaxUnitPriceKobo(),
@@ -230,6 +244,39 @@ export async function PATCH(
       .eq("is_public_supporter", true);
 
     return NextResponse.json({ ok: true });
+  }
+
+  if (data.action === "recheck_gift" && data.giftId) {
+    const { data: giftRow } = await admin
+      .from("gifts")
+      .select(
+        "id, tree_id, payment_ref, velv_reference, velv_transaction_id, status, amount_kobo, charge_kobo, ip_hash"
+      )
+      .eq("id", data.giftId)
+      .eq("tree_id", tree.id)
+      .maybeSingle();
+    if (!giftRow) {
+      return NextResponse.json({ error: "Gift not found" }, { status: 404 });
+    }
+    const rl = await rateLimitSliding(`gifts:velv_verify:${giftRow.id}`, 1, 10);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Please wait a few seconds before checking again." },
+        { status: 429 }
+      );
+    }
+    const outcome = await verifyAndConfirmGift({
+      admin,
+      gift: giftRow,
+      ip: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown",
+      auditAction: "gift_rechecked_owner",
+      auditPath: `/api/trees/${slug}/owner`,
+    });
+    return NextResponse.json({
+      ok: true,
+      verified: outcome.verified,
+      status: outcome.status,
+    });
   }
 
   const updateFields: Record<string, unknown> = {};

@@ -74,8 +74,20 @@ export async function POST(req: NextRequest) {
   const rawBody = await req.text();
   const signature =
     req.headers.get("x-velvpay-signature") || req.headers.get("x-signature");
+  const hasBearer = (req.headers.get("authorization") ?? "").startsWith("Bearer ");
+
+  logStructured("info", "velvpay.webhook.received", {
+    ipHash: hashIp(clientIp),
+    hasSignature: Boolean(signature),
+    hasBearer,
+  });
 
   if (!verifyVelvPayAuth(req, rawBody, webhookSecret)) {
+    logStructured("warn", "velvpay.webhook.auth_failed", {
+      ipHash: hashIp(clientIp),
+      hasSignature: Boolean(signature),
+      hasBearer,
+    });
     await logSecurityEvent({
       eventType: "velvpay_webhook_bad_signature",
       severity: "high",
@@ -234,6 +246,11 @@ export async function POST(req: NextRequest) {
         .update({ status: "ignored", error_message: "Unknown reference" })
         .eq("id", logRow.id);
     }
+    logStructured("info", "velvpay.webhook.ignored", {
+      reason: "unknown_reference",
+      refHash: hashIp(lookupRef),
+      event: String(payload.event ?? normalizedStatus),
+    });
     return NextResponse.json({ received: true });
   }
 
@@ -244,6 +261,10 @@ export async function POST(req: NextRequest) {
         .update({ status: "duplicate" })
         .eq("id", logRow.id);
     }
+    logStructured("info", "velvpay.webhook.ignored", {
+      reason: "already_confirmed",
+      giftId: existingGift.id,
+    });
     return NextResponse.json({ received: true, duplicate: true });
   }
 
@@ -269,6 +290,11 @@ export async function POST(req: NextRequest) {
   }
 
   if (normalizedStatus !== "success") {
+    logStructured("info", "velvpay.webhook.ignored", {
+      reason: "non_success_status",
+      giftId: existingGift.id,
+      status: normalizedStatus,
+    });
     return NextResponse.json({ received: true });
   }
 
@@ -326,8 +352,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ received: true, needsReview: true });
   }
 
-  // Re-verify with VelvPay API before confirming
-  const verifyTargetRef = existingGift.velv_reference || lookupRef;
+  // Re-verify with VelvPay API before confirming (prefer velv_transaction_id)
+  const verifyTargetRef =
+    existingGift.velv_transaction_id || existingGift.velv_reference || lookupRef;
   if (!isMockPaymentsEnabled() && secretKey) {
     try {
       const verifyResult = await velvpayProvider.verifyTransaction(verifyTargetRef);
@@ -392,6 +419,12 @@ export async function POST(req: NextRequest) {
   if (logRow?.id) {
     await admin.from("webhook_logs").update({ status: "processed" }).eq("id", logRow.id);
   }
+
+  logStructured("info", "velvpay.webhook.confirmed", {
+    giftId: existingGift.id,
+    treeId: existingGift.tree_id,
+    amountKobo: paidAmountKobo,
+  });
 
   await resolveReconciliationIssuesForGift(admin, {
     giftId: existingGift.id,

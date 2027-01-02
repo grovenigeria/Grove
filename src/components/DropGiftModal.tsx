@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
+import { CheckCircle2 } from "lucide-react";
 import type { ContributorNamePolicy, GiftTier, ItemIconId, PublicGift, TreeKind, TreeMode } from "@/lib/types";
 import { formatNaira } from "@/lib/security";
 import { OrnamentSvg } from "./OrnamentSvg";
@@ -20,6 +21,7 @@ interface DropGiftModalProps {
   onClose: () => void;
   treeSlug: string;
   treeId: string;
+  recipientName?: string;
   kind?: TreeKind;
   mode?: TreeMode;
   boxPriceKobo?: number;
@@ -45,6 +47,7 @@ export function DropGiftModal({
   onClose,
   treeSlug,
   treeId,
+  recipientName,
   kind = "gift",
   mode = "boxes",
   boxPriceKobo = 100000,
@@ -99,6 +102,13 @@ export function DropGiftModal({
   const [copiedAcct, setCopiedAcct] = useState(false);
   const [copiedAmt, setCopiedAmt] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
+  const [checkingTransfer, setCheckingTransfer] = useState(false);
+  const [transferCooldownSec, setTransferCooldownSec] = useState(0);
+  const [transferFeedback, setTransferFeedback] = useState<{
+    tone: "info" | "warning" | "error";
+    text: string;
+  } | null>(null);
+  const [confirmedAmountKobo, setConfirmedAmountKobo] = useState<number | null>(null);
 
   const isTestMode = usePaymentTestMode();
   const selectedTier = tiers.find((t) => t.id === selectedTierId) ?? tiers[0];
@@ -130,13 +140,100 @@ export function DropGiftModal({
     setSuccessGift(null);
     setVaState(null);
     setVaExpired(false);
+    setTransferFeedback(null);
+    setCheckingTransfer(false);
+    setTransferCooldownSec(0);
+    setConfirmedAmountKobo(null);
     setError(null);
     onClose();
   }
 
-  // Countdown + 4s status polling for VelvPay dynamic virtual account
   useEffect(() => {
-    if (!isOpen || !vaState || successGift) return;
+    if (transferCooldownSec <= 0) return;
+    const t = setTimeout(
+      () => setTransferCooldownSec((c) => Math.max(0, c - 1)),
+      1000
+    );
+    return () => clearTimeout(t);
+  }, [transferCooldownSec]);
+
+  const applyConfirmedTransfer = (paidKobo?: number) => {
+    if (!vaState) return;
+    triggerHaptic("giftSent");
+    const confirmedGift: PublicGift = {
+      id: vaState.reference,
+      tree_id: treeId,
+      tier_id: null,
+      giver_name: isAnonymous ? "Anonymous" : giverName.trim() || "Friend",
+      is_anonymous: isAnonymous,
+      message: message.trim() || null,
+      ornament_type:
+        quantity >= 25
+          ? "heart"
+          : quantity >= 10
+            ? "fruit"
+            : quantity >= 2
+              ? "lantern"
+              : "leaf",
+      quantity,
+      slot_index: 0,
+      is_hidden: false,
+      created_at: new Date().toISOString(),
+    };
+    setConfirmedAmountKobo(paidKobo ?? vaState.amountKobo);
+    setVaState(null);
+    setTransferFeedback(null);
+    setSuccessGift(confirmedGift);
+    router.refresh();
+  };
+
+  async function handleCheckTransferNow() {
+    if (!vaState || checkingTransfer || transferCooldownSec > 0) return;
+    setCheckingTransfer(true);
+    setTransferFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/gifts/status?ref=${encodeURIComponent(vaState.reference)}&check=1`,
+        { cache: "no-store" }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (json.status === "confirmed") {
+        applyConfirmedTransfer(Number(json.amountKobo || vaState.amountKobo));
+        return;
+      }
+      if (json.status === "underpaid") {
+        setTransferFeedback({
+          tone: "warning",
+          text: "We received less than the amount required. The owner's team will review it.",
+        });
+        setTransferCooldownSec(10);
+        return;
+      }
+      if (json.status === "expired" || json.status === "failed") {
+        setVaExpired(true);
+        return;
+      }
+      setTransferFeedback({
+        tone: "info",
+        text: "We haven't received it yet. Banks can take a minute. We're still checking automatically.",
+      });
+      setTransferCooldownSec(10);
+    } catch {
+      setTransferFeedback({
+        tone: "info",
+        text: "We haven't received it yet. Banks can take a minute. We're still checking automatically.",
+      });
+      setTransferCooldownSec(10);
+    } finally {
+      setCheckingTransfer(false);
+    }
+  }
+
+  // Countdown + 5s status polling (stops on confirmed, expired, or after 30 minutes)
+  useEffect(() => {
+    if (!isOpen || !vaState || successGift || vaExpired) return;
+    const pollStartedAt = Date.now();
+    const MAX_POLL_MS = 30 * 60 * 1000;
 
     const updateClock = () => {
       const diffSec = Math.max(
@@ -150,6 +247,10 @@ export function DropGiftModal({
     const clockId = setInterval(updateClock, 1000);
 
     const pollStatus = async () => {
+      if (Date.now() - pollStartedAt >= MAX_POLL_MS) {
+        clearInterval(pollId);
+        return;
+      }
       try {
         const res = await fetch(
           `/api/gifts/status?ref=${encodeURIComponent(vaState.reference)}`,
@@ -179,9 +280,16 @@ export function DropGiftModal({
             is_hidden: false,
             created_at: new Date().toISOString(),
           };
+          setConfirmedAmountKobo(Number(json.amountKobo || vaState.amountKobo));
           setVaState(null);
+          setTransferFeedback(null);
           setSuccessGift(confirmedGift);
           router.refresh();
+        } else if (json.status === "underpaid") {
+          setTransferFeedback({
+            tone: "warning",
+            text: "We received less than the amount required. The owner's team will review it.",
+          });
         } else if (json.status === "expired" || json.status === "failed") {
           setVaExpired(true);
         }
@@ -190,7 +298,7 @@ export function DropGiftModal({
       }
     };
 
-    const pollId = setInterval(() => void pollStatus(), 4000);
+    const pollId = setInterval(() => void pollStatus(), 5000);
     return () => {
       clearInterval(clockId);
       clearInterval(pollId);
@@ -198,6 +306,7 @@ export function DropGiftModal({
   }, [
     isOpen,
     vaState,
+    vaExpired,
     successGift,
     treeId,
     isAnonymous,
@@ -504,13 +613,14 @@ export function DropGiftModal({
                 {vaExpired ? (
                   <div className="space-y-3 rounded-[16px] border-[2px] border-[#111] bg-[#FF6B35]/20 p-4 text-center">
                     <p className="text-sm font-bold text-[#111]">
-                      This account has expired. Start again.
+                      This account has expired. Please start again.
                     </p>
                     <button
                       type="button"
                       onClick={() => {
                         setVaState(null);
                         setVaExpired(false);
+                        setTransferFeedback(null);
                       }}
                       className="nb-btn min-h-[44px] bg-[#FF6B35] px-5 text-sm font-bold text-[#111]"
                     >
@@ -518,38 +628,77 @@ export function DropGiftModal({
                     </button>
                   </div>
                 ) : (
-                  <div className="flex items-center justify-between rounded-[14px] border-[2px] border-[#111] bg-[#7BD389]/35 px-4 py-3 text-xs font-bold">
-                    <span>Waiting for your transfer…</span>
-                    <span className="tabular-nums">
-                      {Math.floor(vaSecondsLeft / 60)}:
-                      {String(vaSecondsLeft % 60).padStart(2, "0")}
-                    </span>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between rounded-[14px] border-[2px] border-[#111] bg-[#7BD389]/35 px-4 py-3 text-xs font-bold">
+                      <span>Waiting for your transfer…</span>
+                      <span className="tabular-nums">
+                        {Math.floor(vaSecondsLeft / 60)}:
+                        {String(vaSecondsLeft % 60).padStart(2, "0")}
+                      </span>
+                    </div>
+
+                    {transferFeedback && (
+                      <div
+                        role="status"
+                        className={`rounded-[14px] border-[2px] border-[#111] px-4 py-3 text-xs font-bold ${
+                          transferFeedback.tone === "warning"
+                            ? "bg-[#FFE27A] text-[#111]"
+                            : "bg-[#FFF6E5] text-[#111]"
+                        }`}
+                      >
+                        {transferFeedback.text}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={checkingTransfer || transferCooldownSec > 0}
+                      onClick={() => void handleCheckTransferNow()}
+                      className="nb-btn flex min-h-[52px] w-full items-center justify-center gap-2 bg-[#FF6B35] px-5 py-3 text-base font-bold text-[#111] disabled:opacity-60"
+                    >
+                      {checkingTransfer ? (
+                        <>
+                          <ButtonSpinner />
+                          <span>Checking your payment...</span>
+                        </>
+                      ) : transferCooldownSec > 0 ? (
+                        <span>
+                          I&apos;ve made the transfer ({transferCooldownSec}s)
+                        </span>
+                      ) : (
+                        <span>I&apos;ve made the transfer</span>
+                      )}
+                    </button>
                   </div>
                 )}
               </div>
             ) : successGift ? (
               <div className="scroll-neat min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-6 py-6 text-center sm:px-7">
-                <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-[20px] border-[2px] border-[#111] bg-[#FFF6E5]">
-                  {mode === "boxes" ? (
-                    <GiftBoxSvg quantity={successGift.quantity || 1} size={64} />
-                  ) : (
-                    <OrnamentSvg type={successGift.ornament_type} size={60} />
-                  )}
+                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border-[2px] border-[#111] bg-[#7BD389] text-[#12372A] shadow-[3px_3px_0_#111]">
+                  <CheckCircle2 className="h-10 w-10" aria-hidden="true" />
                 </div>
-                <div>
-                  <p className="text-lg font-bold">
-                    Thank you, {successGift.is_anonymous ? "Anonymous" : successGift.giver_name}.
+                <div className="space-y-1.5">
+                  <h3 className="font-display text-2xl text-[#12372A]">
+                    Payment received
+                  </h3>
+                  <p className="font-display text-xl text-[#111] tabular-nums">
+                    {formatNaira(confirmedAmountKobo ?? totalChargeKobo)}
                   </p>
-                  <p className="mt-1 text-sm text-[#111]/75">
-                    {thankYouMessage?.trim() || "Your contribution is now on the tree."}
+                  <p className="text-sm font-bold text-[#111]">
+                    Your gift has been sent to {recipientName || "this tree"}.
                   </p>
+                  {thankYouMessage?.trim() && (
+                    <p className="pt-1 text-xs text-[#111]/75">
+                      {thankYouMessage.trim()}
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"
                   onClick={handleClose}
                   className="nb-btn min-h-[52px] w-full bg-[#FF6B35] px-5 py-3 text-base font-bold text-[#111]"
                 >
-                  See it on the tree
+                  Done
                 </button>
               </div>
             ) : (

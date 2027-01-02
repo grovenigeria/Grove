@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { describe, expect, it, vi } from "vitest";
 import {
   createSingleFlightGuard,
@@ -50,5 +52,18 @@ describe("auth OTP verification & unconfirmed login guard", () => {
     expect(isUserEmailConfirmed({ email_confirmed_at: null })).toBe(false);
     expect(isUserEmailConfirmed({ email_confirmed_at: "" })).toBe(false);
     expect(isUserEmailConfirmed({ email_confirmed_at: "2026-12-23T22:00:00Z" })).toBe(true);
+  });
+
+  it("locks OTP form submitting state on success until router.replace navigation and falls back to getSession", () => {
+    const loginSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "app", "login", "page.tsx"),
+      "utf8"
+    );
+    expect(loginSrc).toContain("if (!succeeded)");
+    expect(loginSrc).toContain("verifyingRef.current = false");
+    expect(loginSrc).toContain("setSubmitting(false)");
+    expect(loginSrc).toContain("router.replace(redirectTo)");
+    expect(loginSrc).toContain("supabase.auth.getSession()");
+    expect(loginSrc).toContain("disabled={submitting || loading || otpCode.length !== 6}");
   });
 });
