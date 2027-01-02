@@ -33,6 +33,9 @@ import { ErrorState, SessionIssueBanner, toastApiError } from "./ui/error-state"
 import { OwnerPanelSkeleton } from "./ui/skeletons";
 
 export interface ExtendedOwnerPayload extends OwnerTreePayload {
+  ownerBank?: {
+    display_name?: string | null;
+  } | null;
   summary?: {
     totalRaisedKobo: number;
     totalFeesKobo: number;
@@ -103,6 +106,7 @@ export function OwnerPanel({
   const [highlightedGiftIds, setHighlightedGiftIds] = useState<Set<string>>(new Set());
 
   // Extended tree settings state
+  const [editDisplayName, setEditDisplayName] = useState("");
   const [editTitle, setEditTitle] = useState("");
   const [editKind, setEditKind] = useState<TreeKind>("gift");
   const [editDescription, setEditDescription] = useState("");
@@ -117,7 +121,7 @@ export function OwnerPanel({
   const [editThankYou, setEditThankYou] = useState("");
   const [editAskName, setEditAskName] = useState<ContributorNamePolicy>("optional");
   const [settingsError, setSettingsError] = useState<string | null>(null);
-  const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "dirty" | "saving" | "saved">("idle");
   const settingsInitializedRef = useRef(false);
   const dirtySettingsRef = useRef(false);
 
@@ -352,6 +356,7 @@ export function OwnerPanel({
         setData(json);
         if (!settingsInitializedRef.current) {
           settingsInitializedRef.current = true;
+          setEditDisplayName(json.ownerBank?.display_name ?? "");
           setEditTitle(json.tree.title);
           setEditKind(json.tree.kind ?? "gift");
           setEditDescription(json.tree.description ?? "");
@@ -672,19 +677,20 @@ export function OwnerPanel({
       throw new Error(msg);
     }
     const uploadedUrl = String(json.url);
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            tree: {
-              ...prev.tree,
-              ...(kind === "cover"
-                ? { cover_image_url: uploadedUrl }
-                : { avatar_url: uploadedUrl }),
-            },
-          }
-        : prev
-    );
+    setData((prev) => {
+      if (!prev) return prev;
+      const nextPayload: ExtendedOwnerPayload = {
+        ...prev,
+        tree: {
+          ...prev.tree,
+          ...(kind === "cover"
+            ? { cover_image_url: uploadedUrl }
+            : { avatar_url: uploadedUrl }),
+        },
+      };
+      onDataSyncRef.current?.(nextPayload, bankSummaryRef.current, []);
+      return nextPayload;
+    });
     showToast(
       kind === "cover" ? "Cover image updated." : "Avatar updated.",
       "success"
@@ -720,6 +726,11 @@ export function OwnerPanel({
         ),
       });
       if (res.ok) {
+        setData((prev) => {
+          if (!prev) return prev;
+          onDataSyncRef.current?.(prev, bankSummaryRef.current, []);
+          return prev;
+        });
         showToast(
           kind === "cover" ? "Cover image removed." : "Avatar removed.",
           "info"
@@ -773,9 +784,15 @@ export function OwnerPanel({
       const json = await res.json().catch(() => ({}));
       if (res.ok) {
         if (json.tree) {
-          setData((prev) =>
-            prev ? { ...prev, tree: { ...prev.tree, ...json.tree } } : prev
-          );
+          setData((prev) => {
+            if (!prev) return prev;
+            const nextPayload: ExtendedOwnerPayload = {
+              ...prev,
+              tree: { ...prev.tree, ...json.tree },
+            };
+            onDataSyncRef.current?.(nextPayload, bankSummaryRef.current, []);
+            return nextPayload;
+          });
         }
         showToast(next ? onMsg : offMsg, "info");
         onVisibilityChanged();
@@ -836,7 +853,7 @@ export function OwnerPanel({
 
   const markSettingsDirty = useCallback(() => {
     dirtySettingsRef.current = true;
-    setAutosaveStatus("idle");
+    setAutosaveStatus("dirty");
   }, []);
 
   const persistTreeDetails = useCallback(
@@ -880,6 +897,7 @@ export function OwnerPanel({
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            display_name: editDisplayName.trim() || null,
             title: editTitle,
             kind: editKind,
             description: editDescription.trim() || null,
@@ -898,11 +916,20 @@ export function OwnerPanel({
         const json = await tRes.json().catch(() => ({}));
         if (tRes.ok) {
           dirtySettingsRef.current = false;
+          if (typeof json.display_name === "string") {
+            setEditDisplayName(json.display_name);
+          }
           const serverTree = json.tree;
           if (serverTree) {
-            setData((prev) =>
-              prev ? { ...prev, tree: { ...prev.tree, ...serverTree } } : prev
-            );
+            setData((prev) => {
+              if (!prev) return prev;
+              const nextPayload: ExtendedOwnerPayload = {
+                ...prev,
+                tree: { ...prev.tree, ...serverTree },
+              };
+              onDataSyncRef.current?.(nextPayload, bankSummaryRef.current, []);
+              return nextPayload;
+            });
             setEditTitle(serverTree.title ?? editTitle);
             setEditKind((serverTree.kind ?? editKind) as TreeKind);
             setEditDescription(serverTree.description ?? "");
@@ -949,6 +976,7 @@ export function OwnerPanel({
     },
     [
       slug,
+      editDisplayName,
       editTitle,
       editKind,
       editDescription,
@@ -1057,6 +1085,7 @@ export function OwnerPanel({
         }
         showToast("Verified payout bank details saved.", "success");
         await fetchOwnerData({ silent: true });
+        onVisibilityChangedRef.current();
       } else {
         const msg = json.error || "Could not save bank details.";
         setBankError(msg);
@@ -1086,6 +1115,7 @@ export function OwnerPanel({
       } else {
         showToast("Payout requested! Our team will process it shortly.", "success");
         await fetchOwnerData({ silent: true });
+        onVisibilityChangedRef.current();
       }
     } finally {
       setPayoutLoading(false);
@@ -1684,10 +1714,16 @@ export function OwnerPanel({
                   className={`inline-flex items-center rounded-full border-[1.5px] border-[#111] px-3 py-0.5 text-xs font-bold ${
                     autosaveStatus === "saving"
                       ? "bg-[#FFF6E5] text-[#111]"
-                      : "bg-[#ECF8EF] text-[#125B33]"
+                      : autosaveStatus === "dirty"
+                        ? "bg-[#FFE27A] text-[#111]"
+                        : "bg-[#ECF8EF] text-[#125B33]"
                   }`}
                 >
-                  {autosaveStatus === "saving" ? "Saving..." : "Saved"}
+                  {autosaveStatus === "saving"
+                    ? "Saving..."
+                    : autosaveStatus === "dirty"
+                      ? "Unsaved changes"
+                      : "Saved"}
                 </span>
               )}
             </div>
@@ -1855,6 +1891,24 @@ export function OwnerPanel({
                     className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label htmlFor="edit-display-name" className="mb-1 block text-xs font-bold uppercase text-[#111]/70">
+                  Name shown on your cards
+                </label>
+                <input
+                  id="edit-display-name"
+                  type="text"
+                  maxLength={40}
+                  value={editDisplayName}
+                  onChange={(e) => {
+                    markSettingsDirty();
+                    setEditDisplayName(e.target.value);
+                  }}
+                  placeholder="e.g. Zayd"
+                  className="min-h-[44px] w-full rounded-[12px] border-[2px] border-[#111] bg-white px-3.5 py-2 text-sm font-bold text-[#111]"
+                />
               </div>
 
               <div>

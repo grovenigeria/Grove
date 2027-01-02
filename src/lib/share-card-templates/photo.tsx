@@ -57,7 +57,8 @@ export function renderPhotoTemplate({
               <div
                 style={{
                   display: "flex",
-                  fontFamily: "Caprasimo, NotoSans",
+                  fontFamily: "Fraunces, NotoSans",
+                  fontWeight: 600,
                   fontSize: `${ogHeadlineSize}px`,
                   lineHeight: 1.02,
                   color: accent.textHex,
@@ -123,7 +124,7 @@ export function renderPhotoTemplate({
   const headlineSize = isStory
     ? getTitleFontSize(model.headline, 82)
     : getTitleFontSize(model.headline, 54);
-  const bottomTextColor = accent.id === "tangerine" ? accent.textHex : CREAM;
+  const bottomTextColor = CREAM;
 
   const progressText = model.goalReached
     ? "Goal reached"
@@ -249,7 +250,8 @@ export function renderPhotoTemplate({
             <div
               style={{
                 display: "flex",
-                fontFamily: "Caprasimo, NotoSans",
+                fontFamily: "Fraunces, NotoSans",
+                fontWeight: 600,
                 fontSize: `${headlineSize}px`,
                 lineHeight: 1.04,
                 color: bottomTextColor,
@@ -388,7 +390,8 @@ export function renderPhotoTemplate({
           >
             <span
               style={{
-                fontFamily: "Caprasimo, NotoSans",
+                fontFamily: "Figtree, NotoSans",
+                fontWeight: 700,
                 fontSize: `${m.buttonSize}px`,
                 color: model.statusBanner ? FOREST : accent.buttonTextHex,
                 lineHeight: 1.05,

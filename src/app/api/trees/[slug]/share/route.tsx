@@ -109,6 +109,26 @@ export async function GET(
   const captionParam = req.nextUrl.searchParams.get("caption");
   const captionOverride =
     captionParam !== null ? captionParam.slice(0, 60) : undefined;
+  const kindParam = allowSim ? req.nextUrl.searchParams.get("kind") : null;
+  if (kindParam === "gift" || kindParam === "support" || kindParam === "fundraiser") {
+    payload = {
+      ...payload,
+      ownerDisplayName: "Zayd",
+      totalBoxes: 1,
+      totalRaisedKobo: kindParam === "fundraiser" ? 38000000 : payload.totalRaisedKobo,
+      tree: {
+        ...payload.tree,
+        slug: "zayd",
+        kind: kindParam,
+        goal_amount_kobo: kindParam === "fundraiser" ? 100000000 : payload.tree.goal_amount_kobo,
+        deadline_at:
+          kindParam === "fundraiser"
+            ? new Date(Date.now() + 12 * 86_400_000).toISOString()
+            : payload.tree.deadline_at,
+        is_amounts_public: kindParam === "fundraiser" ? true : payload.tree.is_amounts_public,
+      },
+    };
+  }
 
   const imgRes = await renderTreeShareCard({
     payload,

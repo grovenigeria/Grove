@@ -42,11 +42,34 @@ const TEMPLATE_REGISTRY: Record<ShareCardTemplate, ShareCardTemplateRenderer> = 
   photo: renderPhotoTemplate,
 };
 
+const KIND_DEFAULT_CTAS: Record<TreeKind, string> = {
+  gift: "Drop a gift box",
+  support: "Support me",
+  fundraiser: "Support this goal",
+};
+
+const ALL_DEFAULT_CTA_LABELS = new Set([
+  "drop a gift box",
+  "support me",
+  "support this goal",
+  "contribute",
+]);
+
 export function truncateShareText(raw: string, maxLen: number): string {
   const clean = (raw || "").replace(/\s+/g, " ").trim();
   if (clean.length <= maxLen) return clean;
   if (maxLen <= 1) return clean.slice(0, maxLen);
   return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function resolveCardOwnerName(payload: PublicTreePayload): string {
+  const raw = (payload.ownerDisplayName || "").trim();
+  if (raw && raw.toLowerCase() !== "grove host") {
+    return truncateShareText(raw, 22);
+  }
+  const slug = (payload.tree.slug || "grove").trim();
+  const cap = slug.charAt(0).toUpperCase() + slug.slice(1);
+  return truncateShareText(cap, 22);
 }
 
 export function buildShareCardModel(
@@ -59,8 +82,14 @@ export function buildShareCardModel(
       : "gift";
   const kindLabel =
     kind === "support" ? "Support" : kind === "fundraiser" ? "Fundraiser" : "Gift";
+  const kindUpperLabel =
+    kind === "support"
+      ? "CREATOR SUPPORT"
+      : kind === "fundraiser"
+        ? "FUNDRAISER"
+        : "GIFTS & SURPRISES";
 
-  const ownerName = truncateShareText(payload.ownerDisplayName || payload.tree.title, 26);
+  const ownerName = resolveCardOwnerName(payload);
   const username = truncateShareText(payload.tree.slug, 24);
   const handleChip = truncateShareText(`${ownerName} · @${payload.tree.slug}`, 34);
   const rawTitle = (payload.tree.title || "").trim();
@@ -74,12 +103,6 @@ export function buildShareCardModel(
           : "Gift box"),
     20
   );
-  const kindUpperLabel =
-    kind === "support"
-      ? "CREATOR SUPPORT"
-      : kind === "fundraiser"
-        ? "FUNDRAISER"
-        : "GIFTS & SURPRISES";
   const ownerInitial = (ownerName || title || "G").charAt(0).toUpperCase();
   const showAmounts = Boolean(payload.tree.is_amounts_public);
 
@@ -99,14 +122,15 @@ export function buildShareCardModel(
     !payload.tree.is_active ||
     Boolean(payload.tree.deleted_at) ||
     deadlineStatus.isEnded;
-  const customCta = payload.tree.cta_label?.trim();
+
+  const customCta = payload.tree.cta_label?.trim() || "";
+  const isOtherKindDefault =
+    customCta.length > 0 &&
+    ALL_DEFAULT_CTA_LABELS.has(customCta.toLowerCase()) &&
+    customCta.toLowerCase() !== KIND_DEFAULT_CTAS[kind].toLowerCase();
+
   const ctaDefault =
-    customCta ||
-    (kind === "support"
-      ? "Support me"
-      : kind === "fundraiser"
-        ? "Support this goal"
-        : `Drop a ${pluralize(1, itemName).toLowerCase()}`);
+    customCta && !isOtherKindDefault ? customCta : KIND_DEFAULT_CTAS[kind];
 
   const statusBanner =
     kind === "fundraiser"
@@ -120,10 +144,11 @@ export function buildShareCardModel(
         : null;
 
   const headline =
-    title ||
-    (kind === "fundraiser"
-      ? truncateShareText(`Help ${ownerName} reach the goal`, 44)
-      : ownerName);
+    kind === "support"
+      ? truncateShareText(`Support ${ownerName}`, 36)
+      : kind === "fundraiser"
+        ? truncateShareText(`Help ${ownerName} reach the goal`, 42)
+        : truncateShareText(`Drop a gift box for ${ownerName}`, 42);
 
   const rawCaption =
     overrides?.caption !== undefined ? overrides.caption : payload.tree.card_caption;
@@ -134,10 +159,10 @@ export function buildShareCardModel(
 
   const subCopy =
     kind === "support"
-      ? "Send support, tips or love through one link."
+      ? "Send financial backing, tips, or love through one link."
       : kind === "fundraiser"
-        ? `Contribute toward ${title || ownerName} on Grove.`
-        : `Send a ${pluralize(1, itemName).toLowerCase()} on Grove.`;
+        ? ""
+        : `Drop a ${pluralize(1, itemName).toLowerCase()} on Grove to support ${ownerName} directly.`;
 
   const unitPriceLabel =
     showAmounts && payload.tree.box_price_kobo > 0
@@ -198,8 +223,10 @@ export function buildShareCardModel(
 }
 
 let cachedFonts: {
-  caprasimo: Buffer;
-  figtree: Buffer;
+  frauncesSemiBold: Buffer;
+  frauncesExtraBold: Buffer;
+  figtreeRegular: Buffer;
+  figtreeBold: Buffer;
   notoSans: Buffer;
 } | null = null;
 
@@ -209,8 +236,10 @@ function getLocalFonts() {
   if (!cachedFonts) {
     const assetsDir = path.join(process.cwd(), "src", "assets");
     cachedFonts = {
-      caprasimo: readFileSync(path.join(assetsDir, "Caprasimo-Regular.ttf")),
-      figtree: readFileSync(path.join(assetsDir, "Figtree-Bold.woff")),
+      frauncesSemiBold: readFileSync(path.join(assetsDir, "Fraunces-SemiBold.ttf")),
+      frauncesExtraBold: readFileSync(path.join(assetsDir, "Fraunces-ExtraBold.ttf")),
+      figtreeRegular: readFileSync(path.join(assetsDir, "Figtree-Regular.ttf")),
+      figtreeBold: readFileSync(path.join(assetsDir, "Figtree-Bold.ttf")),
       notoSans: readFileSync(path.join(assetsDir, "NotoSans-Bold.ttf")),
     };
   }
@@ -323,7 +352,8 @@ export async function renderGenericGroveShareCard(
         />
         <span
           style={{
-            fontFamily: "Caprasimo",
+            fontFamily: "Fraunces",
+            fontWeight: 600,
             fontSize: format === "story" ? "52px" : "36px",
             color: "#12372A",
             textAlign: "center",
@@ -340,8 +370,9 @@ export async function renderGenericGroveShareCard(
         "Cache-Control": "public, max-age=300, s-maxage=300",
       },
       fonts: [
-        { name: "Caprasimo", data: fonts.caprasimo, style: "normal", weight: 400 },
-        { name: "Figtree", data: fonts.figtree, style: "normal", weight: 700 },
+        { name: "Fraunces", data: fonts.frauncesSemiBold, style: "normal", weight: 600 },
+        { name: "FrauncesLogo", data: fonts.frauncesExtraBold, style: "normal", weight: 800 },
+        { name: "Figtree", data: fonts.figtreeBold, style: "normal", weight: 700 },
       ],
     }
   );
@@ -395,9 +426,16 @@ export async function renderShareCard(params: {
     ETag: cacheTag,
   };
 
-  const fontList: Array<{ name: string; data: Buffer; style: "normal"; weight: 400 | 700 }> = [
-    { name: "Caprasimo", data: fonts.caprasimo, style: "normal", weight: 400 },
-    { name: "Figtree", data: fonts.figtree, style: "normal", weight: 700 },
+  const fontList: Array<{
+    name: string;
+    data: Buffer;
+    style: "normal";
+    weight: 400 | 600 | 700 | 800;
+  }> = [
+    { name: "Fraunces", data: fonts.frauncesSemiBold, style: "normal", weight: 600 },
+    { name: "FrauncesLogo", data: fonts.frauncesExtraBold, style: "normal", weight: 800 },
+    { name: "Figtree", data: fonts.figtreeRegular, style: "normal", weight: 400 },
+    { name: "Figtree", data: fonts.figtreeBold, style: "normal", weight: 700 },
     { name: "NotoSans", data: fonts.notoSans, style: "normal", weight: 700 },
   ];
 

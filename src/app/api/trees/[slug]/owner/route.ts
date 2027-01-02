@@ -22,6 +22,7 @@ const patchTreeSchema = z
     action: z
       .enum(["update_tree", "toggle_gift_hidden", "toggle_wall_approved"])
       .default("update_tree"),
+    display_name: z.string().max(40).nullable().optional(),
     title: z.string().min(3).max(60).optional(),
     kind: z.enum(["gift", "support", "fundraiser"]).optional(),
     description: z.string().max(500).nullable().optional(),
@@ -41,7 +42,7 @@ const patchTreeSchema = z
     is_amounts_public: z.boolean().optional(),
     show_on_leaderboard: z.boolean().optional(),
     card_template: z.enum(["blocks", "photo"]).optional(),
-    card_accent: z.enum(["forest", "tangerine", "plum", "ocean", "charcoal"]).optional(),
+    card_accent: z.enum(["forest", "plum", "ocean", "charcoal"]).optional(),
     card_caption: z.string().max(60).nullable().optional(),
     is_active: z.boolean().optional(),
     goal_amount_kobo: z.number().int().min(100000).nullable().optional(),
@@ -361,6 +362,24 @@ export async function PATCH(
     );
   }
 
+  let savedDisplayName: string | undefined;
+  if (data.display_name !== undefined) {
+    const cleanName = data.display_name
+      ? sanitizeUserText(data.display_name, 40)
+      : null;
+    const { error: userErr } = await admin
+      .from("users")
+      .update({ display_name: cleanName })
+      .eq("id", user.id);
+    if (userErr) {
+      return NextResponse.json(
+        { error: userErr.message || "Could not update display name." },
+        { status: 400 }
+      );
+    }
+    savedDisplayName = cleanName ?? "";
+  }
+
   let updatedTree = tree;
   if (Object.keys(updateFields).length > 0) {
     const { data: savedTree, error: updateErr } = await admin
@@ -397,11 +416,17 @@ export async function PATCH(
     metadata: { updatedKeys: Object.keys(updateFields) },
   });
 
+  revalidatePath("/dashboard");
+  revalidatePath("/leaderboard");
   revalidatePath(`/${slug}`);
   revalidatePath(`/${slug}/opengraph-image`);
   revalidatePath(`/api/trees/${slug}/share`);
 
-  return NextResponse.json({ ok: true, tree: updatedTree });
+  return NextResponse.json({
+    ok: true,
+    tree: updatedTree,
+    ...(savedDisplayName !== undefined ? { display_name: savedDisplayName } : {}),
+  });
 }
 
 export async function DELETE(

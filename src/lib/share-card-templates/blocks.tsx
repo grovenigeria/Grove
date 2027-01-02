@@ -3,6 +3,7 @@ import { ImageResponse } from "next/og";
 import {
   GroveLogoWordmark,
   SHARE_CARD_FORMATS,
+  STORY_BLOCKS_LAYOUT,
   getShareCardLayoutMetrics,
   getTitleFontSize,
   type ShareCardTemplateProps,
@@ -12,6 +13,7 @@ const CREAM = "#FFF5E1";
 const FOREST = "#12372A";
 const TANGERINE = "#FF6B35";
 const MINT = "#7ED68B";
+const TRACK_MINT = "#DDEFD9";
 const GOLD = "#FFE27A";
 
 export function renderBlocksTemplate({
@@ -26,7 +28,7 @@ export function renderBlocksTemplate({
   const m = getShareCardLayoutMetrics("blocks", format, model.kind);
 
   // =========================================================================
-  // 1. OG LINK PREVIEW (1200 x 630) — Keep simple & readable when tiny
+  // 1. OG LINK PREVIEW (1200 x 630)
   // =========================================================================
   if (format === "og") {
     const ogHeadlineSize = Math.max(72, getTitleFontSize(model.headline, 80));
@@ -40,7 +42,6 @@ export function renderBlocksTemplate({
             backgroundColor: CREAM,
           }}
         >
-          {/* Left Column */}
           <div
             style={{
               display: "flex",
@@ -54,14 +55,14 @@ export function renderBlocksTemplate({
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <GroveLogoWordmark fontSize={36} textColor={accent.textHex} />
+              <GroveLogoWordmark fontSize={40} textColor={accent.textHex} />
               <span
                 style={{
                   fontFamily: "Figtree, NotoSans",
                   fontSize: "20px",
                   fontWeight: 700,
                   color: MINT,
-                  letterSpacing: "0.08em",
+                  letterSpacing: "0.12em",
                 }}
               >
                 {model.kindUpperLabel}
@@ -72,9 +73,10 @@ export function renderBlocksTemplate({
               <div
                 style={{
                   display: "flex",
-                  fontFamily: "Caprasimo, NotoSans",
+                  fontFamily: "Fraunces, NotoSans",
+                  fontWeight: 600,
                   fontSize: `${ogHeadlineSize}px`,
-                  lineHeight: 1.02,
+                  lineHeight: 1.12,
                   color: accent.textHex,
                   maxHeight: "320px",
                   overflow: "hidden",
@@ -88,9 +90,9 @@ export function renderBlocksTemplate({
                     display: "flex",
                     fontFamily: "Figtree, NotoSans",
                     fontSize: "24px",
-                    fontWeight: 700,
+                    fontWeight: 400,
                     color: accent.textHex,
-                    opacity: 0.88,
+                    opacity: 0.9,
                   }}
                 >
                   {model.caption}
@@ -110,7 +112,6 @@ export function renderBlocksTemplate({
             </span>
           </div>
 
-          {/* Right Column: Photo */}
           <div
             style={{
               display: "flex",
@@ -143,24 +144,20 @@ export function renderBlocksTemplate({
     );
   }
 
-  const footerBg = model.statusBanner
-    ? GOLD
-    : accent.id === "tangerine"
-      ? FOREST
-      : TANGERINE;
+  const footerBg = model.statusBanner ? GOLD : TANGERINE;
   const footerText = model.statusBanner ? FOREST : CREAM;
 
   const progressText = model.goalReached
     ? "Goal reached"
     : model.deadlineLabel
-      ? `${model.goalPercent}% of goal · ${model.deadlineLabel}`
+      ? `${model.goalPercent}% of goal • ${model.deadlineLabel}`
       : `${model.goalPercent}% of goal`;
 
   // =========================================================================
   // 2. SQUARE (1080 x 1080) — 30% header / 45% middle / 25% footer
   // =========================================================================
   if (format === "square") {
-    const sqHeadlineSize = getTitleFontSize(model.headline, 80);
+    const sqHeadlineSize = getTitleFontSize(model.headline, 74);
     return new ImageResponse(
       (
         <div
@@ -179,22 +176,22 @@ export function renderBlocksTemplate({
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              height: `${m.headerHeight}px`,
+              height: "324px",
               width: "100%",
               backgroundColor: accent.hex,
               color: accent.textHex,
-              padding: "24px 48px",
+              padding: "20px 48px",
               gap: "12px",
             }}
           >
-            <GroveLogoWordmark fontSize={44} textColor={accent.textHex} />
+            <GroveLogoWordmark fontSize={46} textColor={accent.textHex} />
             <span
               style={{
                 fontFamily: "Figtree, NotoSans",
-                fontSize: `${m.kickerSize}px`,
+                fontSize: "30px",
                 fontWeight: 700,
                 color: MINT,
-                letterSpacing: "0.08em",
+                letterSpacing: "0.12em",
               }}
             >
               {model.kindUpperLabel}
@@ -204,9 +201,10 @@ export function renderBlocksTemplate({
                 display: "flex",
                 textAlign: "center",
                 justifyContent: "center",
-                fontFamily: "Caprasimo, NotoSans",
+                fontFamily: "Fraunces, NotoSans",
+                fontWeight: 600,
                 fontSize: `${sqHeadlineSize}px`,
-                lineHeight: 1.06,
+                lineHeight: 1.12,
                 color: accent.textHex,
                 maxHeight: "170px",
                 overflow: "hidden",
@@ -216,29 +214,29 @@ export function renderBlocksTemplate({
             </div>
           </div>
 
-          {/* Cream Middle 45% (486px): Photo on left + Link/QR/Progress on right */}
+          {/* Cream Middle 45% (486px): Photo left (x=64), Right column x=520..1016 */}
           <div
             style={{
+              position: "relative",
               display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              height: `${m.middleHeight}px`,
+              height: "486px",
               width: "100%",
               backgroundColor: CREAM,
-              padding: "24px 48px",
-              gap: "36px",
             }}
           >
-            {/* Photo Shape */}
+            {/* Left Photo Shape (x=64, vertically centred in 486px) */}
             {model.kind === "gift" ? (
               <div
                 style={{
+                  position: "absolute",
+                  left: "64px",
+                  top: "33px",
                   display: "flex",
-                  width: `${m.photoW}px`,
-                  height: `${m.photoH}px`,
+                  width: "400px",
+                  height: "420px",
                   border: `4px solid ${FOREST}`,
-                  borderTopLeftRadius: `${Math.round(m.photoW / 2)}px`,
-                  borderTopRightRadius: `${Math.round(m.photoW / 2)}px`,
+                  borderTopLeftRadius: "200px",
+                  borderTopRightRadius: "200px",
                   borderBottomLeftRadius: "36px",
                   borderBottomRightRadius: "36px",
                   padding: "11px",
@@ -248,15 +246,15 @@ export function renderBlocksTemplate({
                 <img
                   src={assets.photoDataUri}
                   alt=""
-                  width={m.photoW - 30}
-                  height={m.photoH - 30}
+                  width={370}
+                  height={390}
                   style={{
-                    width: `${m.photoW - 30}px`,
-                    height: `${m.photoH - 30}px`,
+                    width: "370px",
+                    height: "390px",
                     objectFit: "cover",
                     objectPosition: "bottom center",
-                    borderTopLeftRadius: `${Math.round((m.photoW - 30) / 2)}px`,
-                    borderTopRightRadius: `${Math.round((m.photoW - 30) / 2)}px`,
+                    borderTopLeftRadius: "185px",
+                    borderTopRightRadius: "185px",
                     borderBottomLeftRadius: "24px",
                     borderBottomRightRadius: "24px",
                   }}
@@ -265,22 +263,27 @@ export function renderBlocksTemplate({
             ) : model.kind === "support" ? (
               <div
                 style={{
+                  position: "absolute",
+                  left: "64px",
+                  top: "38px",
                   display: "flex",
-                  width: "400px",
-                  height: "400px",
+                  width: "410px",
+                  height: "410px",
                   borderRadius: "999px",
                   border: `16px solid ${MINT}`,
-                  overflow: "hidden",
+                  padding: "6px",
+                  backgroundColor: CREAM,
                 }}
               >
                 <img
                   src={assets.photoDataUri}
                   alt=""
-                  width={368}
-                  height={368}
+                  width={366}
+                  height={366}
                   style={{
-                    width: "368px",
-                    height: "368px",
+                    width: "366px",
+                    height: "366px",
+                    borderRadius: "999px",
                     objectFit: "cover",
                     objectPosition: "bottom center",
                   }}
@@ -289,21 +292,27 @@ export function renderBlocksTemplate({
             ) : (
               <div
                 style={{
+                  position: "absolute",
+                  left: "64px",
+                  top: "43px",
                   display: "flex",
-                  width: `${m.photoW}px`,
-                  height: `${m.photoH}px`,
-                  borderRadius: "36px",
+                  width: "416px",
+                  height: "400px",
+                  borderTopLeftRadius: "64px",
+                  borderTopRightRadius: "64px",
+                  borderBottomLeftRadius: "28px",
+                  borderBottomRightRadius: "28px",
                   overflow: "hidden",
                 }}
               >
                 <img
                   src={assets.photoDataUri}
                   alt=""
-                  width={m.photoW}
-                  height={m.photoH}
+                  width={416}
+                  height={400}
                   style={{
-                    width: `${m.photoW}px`,
-                    height: `${m.photoH}px`,
+                    width: "416px",
+                    height: "400px",
                     objectFit: "cover",
                     objectPosition: "bottom center",
                   }}
@@ -311,26 +320,42 @@ export function renderBlocksTemplate({
               </div>
             )}
 
-            {/* Right Info + QR */}
+            {/* Right Column (x=520..1016): one vertically centred stack */}
             <div
               style={{
+                position: "absolute",
+                left: "520px",
+                top: "0px",
+                width: "496px",
+                height: "486px",
                 display: "flex",
                 flexDirection: "column",
-                justifyContent: "space-between",
-                flex: 1,
-                height: "100%",
-                padding: "12px 0",
+                justifyContent: "center",
+                alignItems: "flex-start",
+                gap: "14px",
               }}
             >
+              <span
+                style={{
+                  fontFamily: "Figtree, NotoSans",
+                  fontSize: "52px",
+                  fontWeight: 700,
+                  color: FOREST,
+                  lineHeight: 1.1,
+                }}
+              >
+                {model.urlPath}
+              </span>
+
               {model.kind === "fundraiser" ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%" }}>
                   <div
                     style={{
                       display: "flex",
                       width: "100%",
-                      height: "20px",
+                      height: "22px",
                       borderRadius: "999px",
-                      backgroundColor: "#E5ECD8",
+                      backgroundColor: TRACK_MINT,
                       overflow: "hidden",
                     }}
                   >
@@ -346,7 +371,7 @@ export function renderBlocksTemplate({
                   <span
                     style={{
                       fontFamily: "Figtree, NotoSans",
-                      fontSize: `${m.fundraiserPercentSize}px`,
+                      fontSize: "32px",
                       fontWeight: 700,
                       color: FOREST,
                     }}
@@ -357,8 +382,8 @@ export function renderBlocksTemplate({
                     <span
                       style={{
                         fontFamily: "Figtree, NotoSans",
-                        fontSize: "30px",
-                        fontWeight: 700,
+                        fontSize: "26px",
+                        fontWeight: 400,
                         color: FOREST,
                       }}
                     >
@@ -370,43 +395,30 @@ export function renderBlocksTemplate({
                 <span
                   style={{
                     fontFamily: "Figtree, NotoSans",
-                    fontSize: `${m.descriptionSize}px`,
+                    fontSize: "36px",
+                    fontWeight: 400,
                     color: FOREST,
-                    lineHeight: 1.3,
+                    lineHeight: 1.22,
+                    maxHeight: "90px",
+                    overflow: "hidden",
                   }}
                 >
                   {model.caption ?? model.subCopy}
                 </span>
               )}
 
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "16px",
-                }}
-              >
-                <span
+              {assets.qrDataUri ? (
+                <img
+                  src={assets.qrDataUri}
+                  alt=""
+                  width={model.kind === "fundraiser" ? 156 : 190}
+                  height={model.kind === "fundraiser" ? 156 : 190}
                   style={{
-                    fontFamily: "Figtree, NotoSans",
-                    fontSize: `${m.linkSize}px`,
-                    fontWeight: 700,
-                    color: FOREST,
+                    width: `${model.kind === "fundraiser" ? 156 : 190}px`,
+                    height: `${model.kind === "fundraiser" ? 156 : 190}px`,
                   }}
-                >
-                  {model.urlPath}
-                </span>
-                {assets.qrDataUri ? (
-                  <img
-                    src={assets.qrDataUri}
-                    alt=""
-                    width={m.qrSize}
-                    height={m.qrSize}
-                    style={{ width: `${m.qrSize}px`, height: `${m.qrSize}px` }}
-                  />
-                ) : null}
-              </div>
+                />
+              ) : null}
             </div>
           </div>
 
@@ -417,7 +429,7 @@ export function renderBlocksTemplate({
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              height: `${m.footerHeight}px`,
+              height: "270px",
               width: "100%",
               backgroundColor: footerBg,
               padding: "0 48px",
@@ -438,7 +450,7 @@ export function renderBlocksTemplate({
               <span
                 style={{
                   fontFamily: "Figtree, NotoSans",
-                  fontSize: `${m.buttonSize}px`,
+                  fontSize: "38px",
                   fontWeight: 700,
                   color: footerText,
                 }}
@@ -449,7 +461,7 @@ export function renderBlocksTemplate({
             <span
               style={{
                 fontFamily: "Figtree, NotoSans",
-                fontSize: `${m.creditSize}px`,
+                fontSize: "30px",
                 color: footerText,
                 opacity: 0.85,
               }}
@@ -464,46 +476,51 @@ export function renderBlocksTemplate({
   }
 
   // =========================================================================
-  // 3. STORY (1080 x 1920) — Exact 33% (634) / 50% (960) / 17% (326) full bleed
+  // 3. STORY (1080 x 1920) — Exact absolute-positioned middle band
   // =========================================================================
-  const storyHeadlineSize = getTitleFontSize(model.headline, 112);
+  const isSupport = model.kind === "support";
+  const isFundraiser = model.kind === "fundraiser";
+  const headlineSize = isSupport && model.headline.length > 18 ? 96 : m.headlineSize;
+  const layout = STORY_BLOCKS_LAYOUT[model.kind];
+  const midTop = layout.middle.y;
 
   return new ImageResponse(
     (
       <div
         style={{
-          width: "100%",
-          height: "100%",
+          position: "relative",
+          width: "1080px",
+          height: "1920px",
           display: "flex",
           flexDirection: "column",
           backgroundColor: CREAM,
         }}
       >
-        {/* A) HEADER BLOCK: top 33% (634px) */}
+        {/* A) HEADER BLOCK */}
         <div
           style={{
+            position: "relative",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            justifyContent: "flex-start",
-            height: `${m.headerHeight}px`,
-            width: "100%",
+            height: `${layout.header.h}px`,
+            width: "1080px",
             backgroundColor: accent.hex,
             color: accent.textHex,
-            paddingTop: model.kind === "support" ? "58px" : "104px",
-            paddingLeft: "64px",
-            paddingRight: "64px",
-            gap: model.kind === "support" ? "22px" : "36px",
+            paddingTop: "85px",
+            paddingLeft: "58px",
+            paddingRight: "58px",
           }}
         >
-          <GroveLogoWordmark fontSize={70} textColor={accent.textHex} />
+          <GroveLogoWordmark fontSize={72} textColor={accent.textHex} />
           <span
             style={{
+              marginTop: "68px",
               fontFamily: "Figtree, NotoSans",
               fontSize: `${m.kickerSize}px`,
               fontWeight: 700,
               color: MINT,
-              letterSpacing: "0.08em",
+              letterSpacing: "0.12em",
             }}
           >
             {model.kindUpperLabel}
@@ -513,24 +530,27 @@ export function renderBlocksTemplate({
               display: "flex",
               textAlign: "center",
               justifyContent: "center",
-              fontFamily: "Caprasimo, NotoSans",
-              fontSize: `${storyHeadlineSize}px`,
-              lineHeight: 1.08,
+              marginTop: "24px",
+              fontFamily: "Fraunces, NotoSans",
+              fontWeight: 600,
+              fontSize: `${headlineSize}px`,
+              lineHeight: 1.17,
               color: accent.textHex,
-              maxHeight: "248px",
+              maxHeight: isSupport ? "226px" : "270px",
               overflow: "hidden",
             }}
           >
             {model.headline}
           </div>
-          {model.caption && model.kind !== "support" ? (
+          {model.caption ? (
             <div
               style={{
                 display: "flex",
                 textAlign: "center",
+                marginTop: "12px",
                 fontFamily: "Figtree, NotoSans",
                 fontSize: `${m.captionSize}px`,
-                fontWeight: 700,
+                fontWeight: 400,
                 color: accent.textHex,
                 opacity: 0.9,
               }}
@@ -540,27 +560,86 @@ export function renderBlocksTemplate({
           ) : null}
         </div>
 
-        {/* B) CREAM MIDDLE: 50% (960px) */}
+        {/* B) CREAM MIDDLE — Every element placed with exact absolute coordinates */}
         <div
           style={{
+            position: "relative",
             display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "space-between",
-            height: `${m.middleHeight}px`,
-            width: "100%",
+            height: `${layout.middle.h}px`,
+            width: "1080px",
             backgroundColor: CREAM,
-            paddingTop: model.kind === "support" ? "0px" : "55px",
-            paddingBottom: "36px",
           }}
         >
-          {/* Photo Shape */}
-          {model.kind === "gift" ? (
+          {/* Photo */}
+          {isFundraiser ? (
             <div
               style={{
+                position: "absolute",
+                left: `${layout.photo.x}px`,
+                top: `${layout.photo.y - midTop}px`,
                 display: "flex",
-                width: `${m.photoW}px`,
-                height: `${m.photoH}px`,
+                width: `${layout.photo.w}px`,
+                height: `${layout.photo.h}px`,
+                borderTopLeftRadius: "116px",
+                borderTopRightRadius: "116px",
+                borderBottomLeftRadius: "35px",
+                borderBottomRightRadius: "35px",
+                overflow: "hidden",
+              }}
+            >
+              <img
+                src={assets.photoDataUri}
+                alt=""
+                width={layout.photo.w}
+                height={layout.photo.h}
+                style={{
+                  width: `${layout.photo.w}px`,
+                  height: `${layout.photo.h}px`,
+                  objectFit: "cover",
+                  objectPosition: "bottom center",
+                }}
+              />
+            </div>
+          ) : isSupport ? (
+            <div
+              style={{
+                position: "absolute",
+                left: `${layout.photo.x}px`,
+                top: `${layout.photo.y - midTop}px`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: `${layout.photo.w}px`,
+                height: `${layout.photo.h}px`,
+                borderRadius: "999px",
+                border: `26px solid ${MINT}`,
+                padding: "8px",
+                backgroundColor: CREAM,
+              }}
+            >
+              <img
+                src={assets.photoDataUri}
+                alt=""
+                width={714}
+                height={714}
+                style={{
+                  width: "714px",
+                  height: "714px",
+                  borderRadius: "999px",
+                  objectFit: "cover",
+                  objectPosition: "bottom center",
+                }}
+              />
+            </div>
+          ) : (
+            <div
+              style={{
+                position: "absolute",
+                left: `${layout.photo.x}px`,
+                top: `${layout.photo.y - midTop}px`,
+                display: "flex",
+                width: `${layout.photo.w}px`,
+                height: `${layout.photo.h}px`,
                 border: `4px solid ${FOREST}`,
                 borderTopLeftRadius: "267px",
                 borderTopRightRadius: "267px",
@@ -574,10 +653,10 @@ export function renderBlocksTemplate({
                 src={assets.photoDataUri}
                 alt=""
                 width={500}
-                height={575}
+                height={577}
                 style={{
                   width: "500px",
-                  height: "575px",
+                  height: "577px",
                   objectFit: "cover",
                   objectPosition: "bottom center",
                   borderTopLeftRadius: "250px",
@@ -587,178 +666,140 @@ export function renderBlocksTemplate({
                 }}
               />
             </div>
-          ) : model.kind === "support" ? (
-            <div
-              style={{
-                display: "flex",
-                width: `${m.photoW}px`,
-                height: `${m.photoH}px`,
-                marginTop: "-230px",
-                borderRadius: "999px",
-                border: `22px solid ${MINT}`,
-                overflow: "hidden",
-                backgroundColor: CREAM,
-              }}
-            >
-              <img
-                src={assets.photoDataUri}
-                alt=""
-                width={596}
-                height={596}
-                style={{
-                  width: "596px",
-                  height: "596px",
-                  objectFit: "cover",
-                  objectPosition: "bottom center",
-                }}
-              />
-            </div>
-          ) : (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                width: "880px",
-                gap: "24px",
-              }}
-            >
+          )}
+
+          {/* Fundraiser Progress + Stats */}
+          {isFundraiser && layout.progressBar && layout.statsPercent ? (
+            <>
               <div
                 style={{
+                  position: "absolute",
+                  left: `${layout.progressBar.x}px`,
+                  top: `${layout.progressBar.y - midTop}px`,
                   display: "flex",
-                  width: "880px",
-                  height: "480px",
-                  borderTopLeftRadius: "60px",
-                  borderTopRightRadius: "60px",
-                  borderBottomLeftRadius: "24px",
-                  borderBottomRightRadius: "24px",
+                  width: `${layout.progressBar.w}px`,
+                  height: `${layout.progressBar.h}px`,
+                  borderRadius: "999px",
+                  backgroundColor: TRACK_MINT,
                   overflow: "hidden",
                 }}
               >
-                <img
-                  src={assets.photoDataUri}
-                  alt=""
-                  width={880}
-                  height={480}
+                <div
                   style={{
-                    width: "880px",
-                    height: "480px",
-                    objectFit: "cover",
-                    objectPosition: "bottom center",
+                    width: `${Math.max(4, model.goalPercent)}%`,
+                    height: "100%",
+                    backgroundColor: MINT,
+                    borderRadius: "999px",
                   }}
                 />
               </div>
-
-              {/* Fundraiser Progress */}
-              <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: "12px" }}>
-                <div
-                  style={{
-                    display: "flex",
-                    width: "100%",
-                    height: "24px",
-                    borderRadius: "999px",
-                    backgroundColor: "#E5ECD8",
-                    overflow: "hidden",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${Math.max(4, model.goalPercent)}%`,
-                      height: "100%",
-                      backgroundColor: MINT,
-                      borderRadius: "999px",
-                    }}
-                  />
-                </div>
-                <span
-                  style={{
-                    fontFamily: "Figtree, NotoSans",
-                    fontSize: `${m.fundraiserPercentSize}px`,
-                    fontWeight: 700,
-                    color: FOREST,
-                  }}
-                >
-                  {progressText}
-                </span>
-                {model.raisedOfGoalLabel ? (
-                  <span
-                    style={{
-                      fontFamily: "Figtree, NotoSans",
-                      fontSize: "36px",
-                      fontWeight: 700,
-                      color: FOREST,
-                    }}
-                  >
-                    {model.raisedOfGoalLabel}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          )}
-
-          {/* LINK ROW: ~190px tall, 64px side padding, 165px QR without border box */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              width: "100%",
-              height: "190px",
-              paddingLeft: "64px",
-              paddingRight: "64px",
-              gap: "32px",
-            }}
-          >
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px", flex: 1 }}>
-              <span
+              <div
                 style={{
+                  position: "absolute",
+                  left: `${layout.statsPercent.x}px`,
+                  top: `${layout.statsPercent.y - midTop}px`,
+                  width: `${layout.statsPercent.w}px`,
+                  display: "flex",
                   fontFamily: "Figtree, NotoSans",
-                  fontSize: `${m.linkSize}px`,
+                  fontSize: `${m.fundraiserPercentSize}px`,
                   fontWeight: 700,
                   color: FOREST,
+                  lineHeight: 1.15,
                 }}
               >
-                {model.urlPath}
-              </span>
-              {model.kind !== "fundraiser" ? (
-                <span
+                {progressText}
+              </div>
+              {model.raisedOfGoalLabel && layout.statsAmounts ? (
+                <div
                   style={{
+                    position: "absolute",
+                    left: `${layout.statsAmounts.x}px`,
+                    top: `${layout.statsAmounts.y - midTop}px`,
+                    width: `${layout.statsAmounts.w}px`,
+                    display: "flex",
                     fontFamily: "Figtree, NotoSans",
-                    fontSize: `${m.descriptionSize}px`,
+                    fontSize: "41px",
+                    fontWeight: 400,
                     color: FOREST,
-                    lineHeight: 1.25,
+                    lineHeight: 1.15,
                   }}
                 >
-                  {model.subCopy}
-                </span>
+                  {model.raisedOfGoalLabel}
+                </div>
               ) : null}
-            </div>
+            </>
+          ) : null}
 
-            {assets.qrDataUri ? (
-              <img
-                src={assets.qrDataUri}
-                alt=""
-                width={m.qrSize}
-                height={m.qrSize}
-                style={{ width: `${m.qrSize}px`, height: `${m.qrSize}px` }}
-              />
-            ) : null}
+          {/* Link */}
+          <div
+            style={{
+              position: "absolute",
+              left: `${layout.link.x}px`,
+              top: `${layout.link.y - midTop}px`,
+              width: `${layout.link.w}px`,
+              display: "flex",
+              fontFamily: "Figtree, NotoSans",
+              fontSize: `${m.linkSize}px`,
+              fontWeight: 700,
+              color: FOREST,
+              lineHeight: 1.15,
+            }}
+          >
+            {model.urlPath}
           </div>
+
+          {/* Description (Gifts & Support) */}
+          {layout.description ? (
+            <div
+              style={{
+                position: "absolute",
+                left: `${layout.description.x}px`,
+                top: `${layout.description.y - midTop}px`,
+                width: `${layout.description.w}px`,
+                display: "flex",
+                fontFamily: "Figtree, NotoSans",
+                fontSize: `${m.descriptionSize}px`,
+                fontWeight: 400,
+                color: FOREST,
+                lineHeight: 1.25,
+              }}
+            >
+              {model.subCopy}
+            </div>
+          ) : null}
+
+          {/* QR */}
+          {assets.qrDataUri ? (
+            <img
+              src={assets.qrDataUri}
+              alt=""
+              width={layout.qr.w}
+              height={layout.qr.h}
+              style={{
+                position: "absolute",
+                left: `${layout.qr.x}px`,
+                top: `${layout.qr.y - midTop}px`,
+                width: `${layout.qr.w}px`,
+                height: `${layout.qr.h}px`,
+              }}
+            />
+          ) : null}
         </div>
 
-        {/* C) FOOTER BLOCK: bottom 17% (326px) */}
+        {/* C) FOOTER BLOCK */}
         <div
           style={{
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            justifyContent: "center",
-            height: `${m.footerHeight}px`,
-            width: "100%",
+            justifyContent: "flex-start",
+            height: `${layout.footer.h}px`,
+            width: "1080px",
             backgroundColor: footerBg,
-            paddingLeft: "64px",
-            paddingRight: "64px",
-            gap: "24px",
+            paddingTop: `${layout.button.y - layout.footer.y}px`,
+            paddingLeft: `${layout.button.x}px`,
+            paddingRight: `${layout.button.x}px`,
+            gap: "26px",
           }}
         >
           <div
@@ -767,7 +808,7 @@ export function renderBlocksTemplate({
               alignItems: "center",
               justifyContent: "center",
               width: "100%",
-              height: "128px",
+              height: `${layout.button.h}px`,
               border: `4px solid ${footerText}`,
               borderRadius: "24px",
             }}
@@ -787,6 +828,7 @@ export function renderBlocksTemplate({
             style={{
               fontFamily: "Figtree, NotoSans",
               fontSize: `${m.creditSize}px`,
+              fontWeight: 400,
               color: footerText,
               opacity: 0.85,
             }}

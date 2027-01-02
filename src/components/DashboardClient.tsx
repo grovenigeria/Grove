@@ -34,6 +34,7 @@ import {
   SHARE_CARD_ACCENTS,
   SHARE_CARD_TEMPLATES,
 } from "@/lib/share-card-types";
+import { buildShareCardUrl } from "@/lib/share-card-urls";
 import type {
   ItemIconId,
   ShareCardAccent,
@@ -52,9 +53,11 @@ interface DashboardTree {
   itemName?: string;
   itemIcon?: ItemIconId;
   goalAmountKobo?: number | null;
+  coverImageUrl?: string | null;
   cardTemplate?: ShareCardTemplate;
   cardAccent?: ShareCardAccent;
   cardCaption?: string | null;
+  updatedAt?: string | null;
   totalBoxes: number;
   giftCount: number;
   totalRaisedKobo: number;
@@ -155,8 +158,10 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
   const [cardTemplate, setCardTemplate] = useState<ShareCardTemplate>(
     initialTree.cardTemplate ?? "blocks"
   );
+  const normalizeAccent = (val: unknown): ShareCardAccent =>
+    val === "plum" || val === "ocean" || val === "charcoal" ? val : "forest";
   const [cardAccent, setCardAccent] = useState<ShareCardAccent>(
-    initialTree.cardAccent ?? "forest"
+    normalizeAccent(initialTree.cardAccent)
   );
   const [cardCaption, setCardCaption] = useState<string>(
     initialTree.cardCaption ?? ""
@@ -167,7 +172,7 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
     caption: string;
   }>({
     template: initialTree.cardTemplate ?? "blocks",
-    accent: initialTree.cardAccent ?? "forest",
+    accent: normalizeAccent(initialTree.cardAccent),
     caption: initialTree.cardCaption ?? "",
   });
   const [cardPreviewLoaded, setCardPreviewLoaded] = useState(false);
@@ -180,14 +185,20 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
     const t = setTimeout(() => {
       setCardPreviewLoaded(false);
       setCardPreviewError(false);
+      setLoadedShareThumbs({});
       setDebouncedCardPreview({
         template: cardTemplate,
         accent: cardAccent,
         caption: cardCaption.trim(),
       });
-    }, 350);
+    }, 300);
     return () => clearTimeout(t);
   }, [cardTemplate, cardAccent, cardCaption]);
+
+  const hasUnsavedCardChanges =
+    cardTemplate !== (treeState.cardTemplate ?? "blocks") ||
+    cardAccent !== normalizeAccent(treeState.cardAccent) ||
+    cardCaption.trim() !== (treeState.cardCaption ?? "");
 
   useEffect(() => {
     const targetUrl = `${getPublicBaseUrl()}/${treeState.slug}`;
@@ -286,6 +297,23 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
         kind: payload.tree.kind ?? prev.kind,
         itemName: payload.tree.item_name ?? prev.itemName,
         itemIcon: payload.tree.item_icon ?? prev.itemIcon,
+        goalAmountKobo:
+          payload.tree.goal_amount_kobo !== undefined
+            ? payload.tree.goal_amount_kobo
+            : prev.goalAmountKobo,
+        coverImageUrl:
+          payload.tree.cover_image_url !== undefined
+            ? payload.tree.cover_image_url
+            : prev.coverImageUrl,
+        cardTemplate: payload.tree.card_template ?? prev.cardTemplate,
+        cardAccent: payload.tree.card_accent ?? prev.cardAccent,
+        cardCaption:
+          payload.tree.card_caption !== undefined
+            ? payload.tree.card_caption
+            : prev.cardCaption,
+        updatedAt:
+          (payload.tree as { updated_at?: string | null }).updated_at ??
+          new Date().toISOString(),
         totalBoxes: payload.summary?.totalBoxes ?? payload.totalBoxes ?? prev.totalBoxes,
         giftCount: payload.summary?.giftCount ?? payload.gifts.length,
         weekRaisedKobo: syncedWeekKobo || prev.weekRaisedKobo,
@@ -298,6 +326,15 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
           payload.totalRaisedKobo ??
           prev.totalRaisedKobo,
       }));
+      if (payload.tree.card_template) {
+        setCardTemplate(payload.tree.card_template);
+      }
+      if (payload.tree.card_accent) {
+        setCardAccent(normalizeAccent(payload.tree.card_accent));
+      }
+      if (payload.tree.card_caption !== undefined) {
+        setCardCaption(payload.tree.card_caption ?? "");
+      }
       setBankSummary(bank);
       if (payload.summary?.minPayoutKobo) {
         setMinPayoutKobo(payload.summary.minPayoutKobo);
@@ -413,8 +450,10 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
           cardTemplate: savedTpl,
           cardAccent: savedAcc,
           cardCaption: savedCap,
+          updatedAt: new Date().toISOString(),
         }));
         setLoadedShareThumbs({});
+        router.refresh();
         showToast("Share card style saved!", "success");
       }
     } finally {
@@ -897,14 +936,25 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
                 Pick a template, accent colour, and optional caption for your share cards.
               </p>
             </div>
-            <button
-              type="button"
-              disabled={savingCardStyle}
-              onClick={() => void handleSaveShareCard()}
-              className={`${BTN_PRIMARY} px-4 text-xs`}
-            >
-              {savingCardStyle ? "Saving..." : "Save share card"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {hasUnsavedCardChanges ? (
+                <span className="inline-flex items-center rounded-full border-[1.5px] border-[#111] bg-[#FFE27A] px-3 py-1 text-xs font-bold text-[#111]">
+                  Unsaved changes
+                </span>
+              ) : (
+                <span className="inline-flex items-center rounded-full border-[1.5px] border-[#12372A]/25 bg-[#ECF8EF] px-3 py-1 text-xs font-bold text-[#125B33]">
+                  Saved
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={savingCardStyle}
+                onClick={() => void handleSaveShareCard()}
+                className={`${BTN_PRIMARY} px-4 text-xs`}
+              >
+                {savingCardStyle ? "Saving..." : "Save share card"}
+              </button>
+            </div>
           </div>
 
           {cardStyleError && (
@@ -1036,9 +1086,19 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
                 ) : (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img
-                    src={`/api/trees/${treeState.slug}/share?format=story&w=360&template=${debouncedCardPreview.template}&accent=${debouncedCardPreview.accent}&caption=${encodeURIComponent(
-                      debouncedCardPreview.caption
-                    )}&v=${encodeURIComponent(`${treeState.title}-${stage.stageNumber}`)}`}
+                    src={buildShareCardUrl({
+                      slug: treeState.slug,
+                      format: "story",
+                      width: 360,
+                      template: debouncedCardPreview.template,
+                      accent: debouncedCardPreview.accent,
+                      caption: debouncedCardPreview.caption,
+                      coverImageUrl: treeState.coverImageUrl,
+                      title: treeState.title,
+                      stageNumber: stage.stageNumber,
+                      kind: treeKind,
+                      updatedAt: treeState.updatedAt,
+                    })}
                     alt="Live Story card preview"
                     onLoad={() => setCardPreviewLoaded(true)}
                     onError={() => {
@@ -1081,13 +1141,31 @@ export function DashboardClient({ tree: initialTree }: { tree: DashboardTree }) 
                 aspectClass: "aspect-square h-44 mx-auto",
               },
             ].map((card) => {
-              const cacheBust = encodeURIComponent(
-                `${treeState.title}-${treeState.totalBoxes}-${treeKind}-${stage.stageNumber}-${
-                  treeState.cardTemplate ?? "blocks"
-                }-${treeState.cardAccent ?? "forest"}-${treeState.cardCaption ?? ""}`
-              );
-              const thumbSrc = `/api/trees/${treeState.slug}/share?format=${card.format}&w=360&v=${cacheBust}`;
-              const downloadSrc = `/api/trees/${treeState.slug}/share?format=${card.format}&v=${cacheBust}`;
+              const thumbSrc = buildShareCardUrl({
+                slug: treeState.slug,
+                format: card.format as "og" | "story" | "square",
+                width: 360,
+                template: debouncedCardPreview.template,
+                accent: debouncedCardPreview.accent,
+                caption: debouncedCardPreview.caption,
+                coverImageUrl: treeState.coverImageUrl,
+                title: treeState.title,
+                stageNumber: stage.stageNumber,
+                kind: treeKind,
+                updatedAt: treeState.updatedAt,
+              });
+              const downloadSrc = buildShareCardUrl({
+                slug: treeState.slug,
+                format: card.format as "og" | "story" | "square",
+                template: debouncedCardPreview.template,
+                accent: debouncedCardPreview.accent,
+                caption: debouncedCardPreview.caption,
+                coverImageUrl: treeState.coverImageUrl,
+                title: treeState.title,
+                stageNumber: stage.stageNumber,
+                kind: treeKind,
+                updatedAt: treeState.updatedAt,
+              });
               const isLoaded = Boolean(loadedShareThumbs[card.format]);
               return (
                 <div

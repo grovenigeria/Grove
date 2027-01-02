@@ -30,13 +30,13 @@ export function resolvePublicOwnerName(params: {
   if (rawDisplay && !isStaleEmailPrefix) {
     return rawDisplay;
   }
+  if (username) {
+    return username.charAt(0).toUpperCase() + username.slice(1);
+  }
   if (treeTitle) {
     return treeTitle;
   }
-  if (username) {
-    return username;
-  }
-  return params.treeSlug;
+  return params.treeSlug.charAt(0).toUpperCase() + params.treeSlug.slice(1);
 }
 
 export async function getPublicTreePayload(

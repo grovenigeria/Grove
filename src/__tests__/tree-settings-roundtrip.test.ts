@@ -3,11 +3,13 @@ import { NextRequest } from "next/server";
 
 const dbState = {
   tree: {} as Record<string, unknown>,
+  displayName: "Adaora" as string | null,
   failNextUpdate: false,
 };
 
 function resetDbTree() {
   dbState.failNextUpdate = false;
+  dbState.displayName = "Adaora";
   dbState.tree = {
     id: "tree-1",
     owner_id: "user-1",
@@ -103,11 +105,17 @@ vi.mock("@/lib/supabase/admin", () => ({
                   account_number: null,
                   account_name: null,
                   payout_cooldown_until: null,
-                  display_name: "Adaora",
+                  display_name: dbState.displayName,
                 },
                 error: null,
               }),
             }),
+          }),
+          update: (patch: { display_name?: string | null }) => ({
+            eq: async () => {
+              dbState.displayName = patch.display_name ?? null;
+              return { error: null };
+            },
           }),
         };
       }
@@ -134,6 +142,7 @@ describe("Tree Settings round-trip persistence", () => {
 
   it("saves every setting via PATCH and returns the exact persisted values on GET", async () => {
     const payload = {
+      display_name: "Adaora N.",
       title: "Support Adaora's Writing",
       kind: "fundraiser",
       description:
@@ -175,9 +184,12 @@ describe("Tree Settings round-trip persistence", () => {
       { params: Promise.resolve({ slug: "adaora" }) }
     );
     expect(getRes.status).toBe(200);
-    const reloaded = (await getRes.json()).tree;
+    const getBody = await getRes.json();
+    const reloaded = getBody.tree;
+    expect(getBody.ownerBank.display_name).toBe("Adaora N.");
 
     for (const [key, val] of Object.entries(payload)) {
+      if (key === "display_name") continue;
       expect(reloaded[key]).toEqual(val);
     }
   });
@@ -192,6 +204,16 @@ describe("Tree Settings round-trip persistence", () => {
       { params: Promise.resolve({ slug: "adaora" }) }
     );
     expect(unknownRes.status).toBe(400);
+
+    const tangerineRes = await PATCH(
+      new NextRequest("http://localhost:3000/api/trees/adaora/owner", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ card_accent: "tangerine" }),
+      }),
+      { params: Promise.resolve({ slug: "adaora" }) }
+    );
+    expect(tangerineRes.status).toBe(400);
 
     dbState.failNextUpdate = true;
     const dbErrRes = await PATCH(

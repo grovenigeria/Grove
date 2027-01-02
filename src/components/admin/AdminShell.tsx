@@ -579,6 +579,7 @@ export function AdminShell({
         if (status >= 200 && status < 300) {
           if (payload.action !== "reveal_payout_bank") {
             await refresh();
+            router.refresh();
           }
           return json ?? { ok: true };
         }

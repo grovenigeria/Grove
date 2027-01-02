@@ -32,15 +32,6 @@ export const SHARE_CARD_ACCENTS: Record<ShareCardAccent, ShareCardAccentConfig> 
     buttonHex: "#FF6B35",
     buttonTextHex: "#12372A",
   },
-  tangerine: {
-    id: "tangerine",
-    label: "Tangerine",
-    hex: "#FF6B35",
-    rgb: "255, 107, 53",
-    textHex: "#12372A",
-    buttonHex: "#12372A",
-    buttonTextHex: "#FFF5E1",
-  },
   plum: {
     id: "plum",
     label: "Plum",
@@ -130,7 +121,7 @@ export interface ShareCardTemplateProps {
   model: ShareCardModel;
   accent: ShareCardAccentConfig;
   assets: ShareCardTemplateAssets;
-  fonts: Array<{ name: string; data: Buffer; style: "normal"; weight: 400 | 700 }>;
+  fonts: Array<{ name: string; data: Buffer; style: "normal"; weight: 400 | 600 | 700 | 800 }>;
   headers: Record<string, string>;
 }
 
@@ -149,6 +140,7 @@ export interface ShareCardLayoutMetrics {
   middleHeight: number;
   footerHeight: number;
   kickerSize: number;
+  headlineSize: number;
   captionSize: number;
   fundraiserPercentSize: number;
   linkSize: number;
@@ -166,34 +158,76 @@ export function getShareCardLayoutMetrics(
   kind: TreeKind
 ): ShareCardLayoutMetrics {
   if (format === "story") {
+    if (template === "blocks") {
+      if (kind === "support") {
+        return {
+          headerHeight: 914,
+          middleHeight: 690,
+          footerHeight: 316,
+          kickerSize: 38,
+          headlineSize: 112,
+          captionSize: 34,
+          fundraiserPercentSize: 55,
+          linkSize: 55,
+          descriptionSize: 41,
+          buttonSize: 60,
+          creditSize: 38,
+          qrSize: 181,
+          photoW: 782,
+          photoH: 782,
+        };
+      }
+      if (kind === "fundraiser") {
+        return {
+          headerHeight: 649,
+          middleHeight: 970,
+          footerHeight: 301,
+          kickerSize: 38,
+          headlineSize: 112,
+          captionSize: 34,
+          fundraiserPercentSize: 55,
+          linkSize: 55,
+          descriptionSize: 41,
+          buttonSize: 60,
+          creditSize: 38,
+          qrSize: 150,
+          photoW: 952,
+          photoH: 442,
+        };
+      }
+      return {
+        headerHeight: 637,
+        middleHeight: 964,
+        footerHeight: 319,
+        kickerSize: 38,
+        headlineSize: 112,
+        captionSize: 34,
+        fundraiserPercentSize: 55,
+        linkSize: 55,
+        descriptionSize: 41,
+        buttonSize: 60,
+        creditSize: 38,
+        qrSize: 190,
+        photoW: 534,
+        photoH: 611,
+      };
+    }
+
     return {
       headerHeight: 634,
       middleHeight: 960,
       footerHeight: 326,
       kickerSize: 38,
+      headlineSize: 96,
       captionSize: 34,
       fundraiserPercentSize: 44,
       linkSize: 52,
       descriptionSize: 38,
       buttonSize: 49,
       creditSize: 33,
-      qrSize: template === "blocks" ? 165 : 184,
-      photoW:
-        template === "blocks"
-          ? kind === "support"
-            ? 640
-            : kind === "fundraiser"
-              ? 880
-              : 534
-          : 1080,
-      photoH:
-        template === "blocks"
-          ? kind === "support"
-            ? 640
-            : kind === "fundraiser"
-              ? 480
-              : 609
-          : 1920,
+      qrSize: 184,
+      photoW: 1080,
+      photoH: 1920,
     };
   }
   if (format === "square") {
@@ -202,6 +236,7 @@ export function getShareCardLayoutMetrics(
       middleHeight: 486,
       footerHeight: 270,
       kickerSize: 30,
+      headlineSize: 80,
       captionSize: 30,
       fundraiserPercentSize: 32,
       linkSize: 36,
@@ -218,6 +253,7 @@ export function getShareCardLayoutMetrics(
     middleHeight: 630,
     footerHeight: 0,
     kickerSize: 20,
+    headlineSize: 80,
     captionSize: 24,
     fundraiserPercentSize: 20,
     linkSize: 26,
@@ -230,61 +266,111 @@ export function getShareCardLayoutMetrics(
   };
 }
 
+export interface StoryBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface StoryBlocksLayout {
+  header: StoryBox;
+  middle: StoryBox;
+  footer: StoryBox;
+  photo: StoryBox;
+  link: StoryBox;
+  description: StoryBox | null;
+  progressBar: StoryBox | null;
+  statsPercent: StoryBox | null;
+  statsAmounts: StoryBox | null;
+  qr: StoryBox;
+  button: StoryBox;
+}
+
+export const STORY_BLOCKS_LAYOUT: Record<TreeKind, StoryBlocksLayout> = {
+  gift: {
+    header: { x: 0, y: 0, w: 1080, h: 637 },
+    middle: { x: 0, y: 637, w: 1080, h: 964 },
+    footer: { x: 0, y: 1601, w: 1080, h: 319 },
+    photo: { x: 273, y: 693, w: 534, h: 611 },
+    link: { x: 58, y: 1354, w: 740, h: 64 },
+    description: { x: 58, y: 1430, w: 780, h: 110 },
+    progressBar: null,
+    statsPercent: null,
+    statsAmounts: null,
+    qr: { x: 832, y: 1353, w: 190, h: 190 },
+    button: { x: 58, y: 1657, w: 964, h: 138 },
+  },
+  support: {
+    header: { x: 0, y: 0, w: 1080, h: 914 },
+    middle: { x: 0, y: 914, w: 1080, h: 690 },
+    footer: { x: 0, y: 1604, w: 1080, h: 316 },
+    photo: { x: 149, y: 538, w: 782, h: 782 },
+    link: { x: 58, y: 1360, w: 740, h: 64 },
+    description: { x: 58, y: 1430, w: 780, h: 110 },
+    progressBar: null,
+    statsPercent: null,
+    statsAmounts: null,
+    qr: { x: 841, y: 1360, w: 181, h: 181 },
+    button: { x: 58, y: 1661, w: 964, h: 138 },
+  },
+  fundraiser: {
+    header: { x: 0, y: 0, w: 1080, h: 649 },
+    middle: { x: 0, y: 649, w: 1080, h: 970 },
+    footer: { x: 0, y: 1619, w: 1080, h: 301 },
+    photo: { x: 64, y: 707, w: 952, h: 442 },
+    progressBar: { x: 64, y: 1210, w: 952, h: 39 },
+    statsPercent: { x: 64, y: 1279, w: 952, h: 64 },
+    statsAmounts: { x: 64, y: 1356, w: 952, h: 48 },
+    link: { x: 64, y: 1479, w: 760, h: 64 },
+    description: null,
+    qr: { x: 866, y: 1430, w: 150, h: 150 },
+    button: { x: 64, y: 1678, w: 952, h: 145 },
+  },
+};
+
 export function GroveLogoWordmark({
-  fontSize = 44,
+  fontSize = 72,
   textColor = "#FFF5E1",
 }: {
   fontSize?: number;
   textColor?: string;
 }) {
-  const ornSize = Math.round(fontSize * 0.74);
+  const diameter = Math.round(fontSize * 0.56);
+  const svgW = Math.round(diameter * 1.08);
+  const svgH = Math.round(diameter * 1.32);
   return (
     <div
       style={{
         display: "flex",
         alignItems: "center",
-        fontFamily: "Caprasimo",
+        fontFamily: "FrauncesLogo",
+        fontWeight: 800,
         fontSize: `${fontSize}px`,
         lineHeight: 1,
         color: textColor,
-        letterSpacing: "-0.02em",
+        letterSpacing: "0em",
       }}
     >
       <span>Gr</span>
       <svg
-        width={ornSize}
-        height={Math.round(ornSize * 1.15)}
-        viewBox="0 0 36 42"
-        style={{ marginLeft: "1px", marginRight: "1px", marginTop: "-4px" }}
+        width={svgW}
+        height={svgH}
+        viewBox="0 0 40 48"
+        style={{ marginTop: `${Math.round(fontSize * 0.04)}px` }}
       >
         <path
-          d="M18 11 C19 5, 25 3, 27 6 C25 10, 21 11, 18 11 Z"
-          fill="#7ED68B"
-          stroke="#12372A"
-          strokeWidth="2.2"
+          d="M20 13 C22 7, 28 6, 30 9 C28 13, 23 14, 20 13 Z"
+          fill="#3F9B4F"
         />
         <path
-          d="M18 3 C17.5 6, 18 9, 18 12"
+          d="M19 6 C19 9, 19.5 11.5, 20 14"
           stroke="#12372A"
-          strokeWidth="2.6"
+          strokeWidth="2.4"
           strokeLinecap="round"
           fill="none"
         />
-        <circle
-          cx="18"
-          cy="25"
-          r="12.5"
-          fill="#FF6B35"
-          stroke="#12372A"
-          strokeWidth="2.6"
-        />
-        <path
-          d="M12.5 20 C13.5 17, 16 16, 18 16.5"
-          stroke="#FFF5E1"
-          strokeWidth="2"
-          strokeLinecap="round"
-          fill="none"
-        />
+        <circle cx="20" cy="30" r="16" fill="#FF6B35" />
       </svg>
       <span>ve</span>
     </div>

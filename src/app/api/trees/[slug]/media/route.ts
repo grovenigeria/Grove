@@ -106,6 +106,7 @@ export async function POST(
     metadata: { kind },
   });
 
+  revalidatePath("/dashboard");
   revalidatePath(`/${slug}`);
   revalidatePath(`/${slug}/opengraph-image`);
   revalidatePath(`/api/trees/${slug}/share`);

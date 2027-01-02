@@ -16,6 +16,8 @@ import {
   renderShareCard,
   truncateShareText,
 } from "@/lib/share-card";
+import { STORY_BLOCKS_LAYOUT } from "@/lib/share-card-types";
+import { buildShareCardUrl, buildShareCardVersionKey } from "@/lib/share-card-urls";
 import { resolvePublicOwnerName } from "@/lib/tree-service";
 import type { PublicTreePayload } from "@/lib/types";
 
@@ -353,7 +355,7 @@ describe("Kind-aware share snapshots & privacy", () => {
     const model = buildShareCardModel(payload);
     expect(model.ownerName.endsWith("…")).toBe(true);
     expect(model.title.endsWith("…")).toBe(true);
-    expect(model.headline).toBe(model.title);
+    expect(model.headline).toBe(`Support ${model.ownerName}`);
     expect(model.kindUpperLabel).toBe("CREATOR SUPPORT");
   });
 
@@ -443,6 +445,7 @@ describe("Kind-aware share snapshots & privacy", () => {
       return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     };
 
+    expect(Object.keys(SHARE_CARD_ACCENTS)).toEqual(["forest", "plum", "ocean", "charcoal"]);
     for (const acc of Object.values(SHARE_CARD_ACCENTS)) {
       expect(contrast(acc.hex, acc.textHex)).toBeGreaterThanOrEqual(3.5);
       expect(contrast(acc.buttonHex, acc.buttonTextHex)).toBeGreaterThanOrEqual(3.5);
@@ -501,11 +504,20 @@ describe("Kind-aware share snapshots & privacy", () => {
     );
     expect(supportModel.ctaText).toBe("Buy me coffee");
     expect(supportModel.unitPriceLabel).toContain("₦");
-    expect(supportModel.headline).toBe("Adaora's Grove");
+    expect(supportModel.headline).toBe("Support Adaora");
     expect(supportModel.kindUpperLabel).toBe("CREATOR SUPPORT");
     expect(supportModel.handleChip).toBe("Adaora · @adaora");
     expect(supportModel.stageChipLabel).toBe("Stage 1 of 8");
     expect(supportModel.countLabel).not.toContain("Gift box");
+
+    // Ignores stale default CTA label from another kind (e.g. gift tree switched to support)
+    const switchedSupport = buildShareCardModel(
+      makePayload({
+        ownerDisplayName: "Zayd",
+        tree: { kind: "support", cta_label: "Drop a gift box" },
+      })
+    );
+    expect(switchedSupport.ctaText).toBe("Support me");
 
     const giftModel = buildShareCardModel(
       makePayload({
@@ -513,7 +525,7 @@ describe("Kind-aware share snapshots & privacy", () => {
         tree: { kind: "gift", title: "Zayd's Birthday", item_name: "Gift box", is_amounts_public: false },
       })
     );
-    expect(giftModel.headline).toBe("Zayd's Birthday");
+    expect(giftModel.headline).toBe("Drop a gift box for Zayd");
     expect(giftModel.kindUpperLabel).toBe("GIFTS & SURPRISES");
     expect(giftModel.unitPriceLabel).toBeNull();
 
@@ -535,7 +547,7 @@ describe("Kind-aware share snapshots & privacy", () => {
       treeTitle: "Zayd's Grove",
       treeSlug: "zayd",
     });
-    expect(resolvedFromStale).toBe("Zayd's Grove");
+    expect(resolvedFromStale).toBe("Zayd");
     expect(resolvedFromStale).not.toContain("taztaz162004");
 
     const resolvedNoDisplay = resolvePublicOwnerName({
@@ -545,7 +557,7 @@ describe("Kind-aware share snapshots & privacy", () => {
       treeTitle: "",
       treeSlug: "zayd",
     });
-    expect(resolvedNoDisplay).toBe("zayd");
+    expect(resolvedNoDisplay).toBe("Zayd");
     expect(resolvedNoDisplay).not.toContain("grovenigeria");
 
     const scrubbedModel = buildShareCardModel(
@@ -558,26 +570,52 @@ describe("Kind-aware share snapshots & privacy", () => {
     expect(scrubbedModel.handleChip).not.toContain("taztaz162004");
   });
 
-  it("enforces band heights (33/50/17%), minimum font sizes (>= 30px) and QR sizes", () => {
+  it("keeps all Story blocks elements inside 0-1080 x 0-1920 without overlapping footer, with QR >= 150px", () => {
     for (const kind of ["gift", "support", "fundraiser"] as const) {
+      const layout = STORY_BLOCKS_LAYOUT[kind];
+      expect(layout.header.h + layout.middle.h + layout.footer.h).toBe(1920);
+      expect(layout.qr.w).toBeGreaterThanOrEqual(150);
+
+      const boxes = [
+        layout.photo,
+        layout.link,
+        layout.qr,
+        layout.button,
+        ...(layout.description ? [layout.description] : []),
+        ...(layout.progressBar ? [layout.progressBar] : []),
+        ...(layout.statsPercent ? [layout.statsPercent] : []),
+        ...(layout.statsAmounts ? [layout.statsAmounts] : []),
+      ];
+      for (const box of boxes) {
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.w).toBeLessThanOrEqual(1080);
+        expect(box.y + box.h).toBeLessThanOrEqual(1920);
+      }
+
+      // Middle elements must not overlap footer
+      for (const box of [
+        layout.photo,
+        layout.link,
+        layout.qr,
+        ...(layout.description ? [layout.description] : []),
+        ...(layout.progressBar ? [layout.progressBar] : []),
+      ]) {
+        expect(box.y + box.h).toBeLessThanOrEqual(layout.footer.y);
+      }
+
       const storyBlocks = getShareCardLayoutMetrics("blocks", "story", kind);
-      expect(storyBlocks.headerHeight).toBe(634); // ~33% of 1920
-      expect(storyBlocks.middleHeight).toBe(960); // 50% of 1920
-      expect(storyBlocks.footerHeight).toBe(326); // ~17% of 1920
-      expect(storyBlocks.headerHeight + storyBlocks.middleHeight + storyBlocks.footerHeight).toBe(1920);
-      expect(storyBlocks.linkSize).toBeGreaterThanOrEqual(52);
+      expect(storyBlocks.linkSize).toBeGreaterThanOrEqual(55);
       expect(storyBlocks.buttonSize).toBeGreaterThanOrEqual(48);
-      expect(storyBlocks.kickerSize).toBeGreaterThanOrEqual(30);
-      expect(storyBlocks.captionSize).toBeGreaterThanOrEqual(30);
-      expect(storyBlocks.fundraiserPercentSize).toBeGreaterThanOrEqual(40);
-      expect(storyBlocks.descriptionSize).toBeGreaterThanOrEqual(30);
+      expect(storyBlocks.kickerSize).toBeGreaterThanOrEqual(38);
+      expect(storyBlocks.descriptionSize).toBeGreaterThanOrEqual(38);
       expect(storyBlocks.creditSize).toBeGreaterThanOrEqual(30);
-      expect(storyBlocks.qrSize).toBeGreaterThanOrEqual(160);
+      expect(storyBlocks.qrSize).toBeGreaterThanOrEqual(150);
 
       const sqBlocks = getShareCardLayoutMetrics("blocks", "square", kind);
-      expect(sqBlocks.headerHeight).toBe(324); // 30% of 1080
-      expect(sqBlocks.middleHeight).toBe(486); // 45% of 1080
-      expect(sqBlocks.footerHeight).toBe(270); // 25% of 1080
+      expect(sqBlocks.headerHeight).toBe(324);
+      expect(sqBlocks.middleHeight).toBe(486);
+      expect(sqBlocks.footerHeight).toBe(270);
       expect(sqBlocks.qrSize).toBeGreaterThanOrEqual(150);
       expect(sqBlocks.kickerSize).toBeGreaterThanOrEqual(30);
       expect(sqBlocks.creditSize).toBeGreaterThanOrEqual(30);
@@ -662,4 +700,54 @@ describe("Kind-aware share snapshots & privacy", () => {
     const metaInvalid = await sharp(Buffer.from(await resInvalid.arrayBuffer())).metadata();
     expect(metaInvalid.width).toBe(1200);
   }, 30_000);
+
+  it("updates preview, thumbnail, and download URLs immediately when draft accent or settings change", () => {
+    const base = {
+      slug: "zayd",
+      template: "blocks" as const,
+      accent: "forest" as const,
+      caption: "Initial caption",
+      coverImageUrl: null,
+      title: "Zayd's Grove",
+      stageNumber: 1,
+      kind: "gift" as const,
+      updatedAt: "2027-01-01T00:00:00.000Z",
+    };
+
+    const previewForest = buildShareCardUrl({ ...base, format: "story", width: 360 });
+    const previewPlum = buildShareCardUrl({ ...base, accent: "plum", format: "story", width: 360 });
+    expect(previewForest).not.toBe(previewPlum);
+    expect(previewPlum).toContain("accent=plum");
+
+    for (const format of ["og", "story", "square"] as const) {
+      const thumbForest = buildShareCardUrl({ ...base, format, width: 360 });
+      const thumbOcean = buildShareCardUrl({ ...base, accent: "ocean", format, width: 360 });
+      const dlForest = buildShareCardUrl({ ...base, format });
+      const dlOcean = buildShareCardUrl({ ...base, accent: "ocean", format });
+      expect(thumbForest).not.toBe(thumbOcean);
+      expect(dlForest).not.toBe(dlOcean);
+    }
+
+    const vBase = buildShareCardVersionKey(base);
+    expect(buildShareCardVersionKey({ ...base, template: "photo" })).not.toBe(vBase);
+    expect(buildShareCardVersionKey({ ...base, accent: "ocean" })).not.toBe(vBase);
+    expect(buildShareCardVersionKey({ ...base, caption: "New caption" })).not.toBe(vBase);
+    expect(buildShareCardVersionKey({ ...base, coverImageUrl: "https://cdn.example/a.png" })).not.toBe(vBase);
+    expect(buildShareCardVersionKey({ ...base, title: "New Title" })).not.toBe(vBase);
+    expect(buildShareCardVersionKey({ ...base, stageNumber: 4 })).not.toBe(vBase);
+    expect(buildShareCardVersionKey({ ...base, kind: "support" })).not.toBe(vBase);
+    expect(buildShareCardVersionKey({ ...base, updatedAt: "2027-01-02T00:00:00.000Z" })).not.toBe(vBase);
+  });
+
+  it("falls back to forest without error when card_accent is tangerine or unknown", async () => {
+    const legacyRes = await renderShareCard({
+      template: "blocks",
+      accent: "tangerine" as unknown as "forest",
+      kind: "gift",
+      format: "og",
+      data: makePayload(),
+    });
+    expect(legacyRes.headers.get("content-type")).toContain("image/png");
+    expect(legacyRes.headers.get("etag")).toContain("-blocks-forest-");
+  }, 15_000);
 });

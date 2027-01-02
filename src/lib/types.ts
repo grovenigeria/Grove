@@ -10,7 +10,7 @@ export type TreeMode = "boxes" | "tiers";
 
 export type TreeKind = "gift" | "support" | "fundraiser";
 export type ShareCardTemplate = "blocks" | "photo";
-export type ShareCardAccent = "forest" | "tangerine" | "plum" | "ocean" | "charcoal";
+export type ShareCardAccent = "forest" | "plum" | "ocean" | "charcoal";
 export type ItemIconId =
   | "gift"
   | "coffee"
